@@ -1,5 +1,9 @@
 # PackCraft 版本与发布规则
 
+## 提交署名
+
+- 保留 Git 提交的主作者信息，不得在提交消息中添加 `Co-authored-by:` 或其他形式的共同署名。此规则也适用于 AI 工具生成的提交、合并提交和压缩提交。
+
 ## 版本号
 
 - 应用采用语义化版本 `MAJOR.MINOR.PATCH`。唯一版本源是根目录 `Cargo.toml` 的 `[workspace.package].version`；Rust 各 crate 和桌面应用继承此版本。`ui/package.json` 是私有前端构建包，不决定应用版本。
