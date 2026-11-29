@@ -137,7 +137,7 @@ Gitee 镜像（可选）：
 
 推送正式标签后，`mirror-gitee` job 会创建同名 Gitee 发行版，上传与 GitHub 完全相同的便携 ZIP 和 Inno Setup 安装包（保留原始字节和签名），并把指向 Gitee 资产的 `latest.json` 写入 Gitee 仓库的 `update/latest.json`。Gitee 发行版不重复托管独立的 `PackCraft.exe`，首次安装请下载 Inno Setup 安装包或便携 ZIP。客户端按 GitHub、Gitee 的顺序检查清单；某个源下载失败时会自动尝试下一个同版本镜像。Gitee 地址在构建时写入应用，因此设置好变量后的第一个正式版才会带上 Gitee 备用源。已发布客户端绑定其内置公钥，请用同一签名密钥发布后续版本。
 
-当前维护者配置：代码镜像 `Saskia-Gitee/PackCraft`，更新仓库 `Saskia-Gitee/PackCraft-Update`，分支 `master`，`PACKCRAFT_GITEE_FEED=https://gitee.com/Saskia-Gitee/PackCraft-Update/raw/master/update/latest.json`。v0.3.0 的 Gitee 回退地址指向代码镜像，已被镜像同步覆盖；v0.3.1 起改用独立更新仓库。
+当前维护者配置：代码镜像 `Saskia-Gitee/PackCraft`，更新仓库 `Saskia-Gitee/PackCraft-Update`，分支 `master`，`PACKCRAFT_GITEE_FEED=https://gitee.com/Saskia-Gitee/PackCraft-Update/raw/master/update/latest.json`。代码镜像仓库的 Releases 也会同步同一份安装包，方便浏览和手动下载；应用更新只读取更新仓库的清单，因为代码镜像同步会覆盖 `update/latest.json`。v0.3.0 的 Gitee 回退地址指向代码镜像，已被镜像同步覆盖；v0.3.1 起改用独立更新仓库。
 
 ---
 
