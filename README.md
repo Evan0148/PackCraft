@@ -59,14 +59,21 @@ ResourcePack-Conversion-Rust/
 
 Windows 单文件版：从 [GitHub Releases](https://github.com/Evan0148/PackCraft/releases) 下载 `PackCraft.exe` 后直接运行。自行编译则运行 `target/release/rpc-desktop.exe`。目标电脑需安装 Microsoft Edge WebView2 Runtime。
 
-前置：当前稳定版 Rust、Node.js 22.12+、Windows 10/11（WebView2 Runtime）。
+前置：当前稳定版 Rust、Node.js 22.12+、Windows 10/11（WebView2 Runtime）。生成安装包还需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php)。
 
-```bash
-# 1. 安装前端依赖并构建静态资源
-npm --prefix ui install
-npm --prefix ui run build
+```powershell
+# 1. 安装前端依赖
+npm --prefix ui ci
 
-# 2. 构建桌面应用（release 会把 ui/dist 嵌入 exe）
+# 2. 构建桌面应用并生成 Inno Setup 安装包
+./scripts/build-inno.ps1 -Tag v0.4.0
+# → target/release-assets/PackCraft-v0.4.0-windows-x64-setup.exe
+# → target/inno-source/PackCraft.exe
+```
+
+只构建可执行文件（不生成安装包）：
+
+```powershell
 cargo build --release -p rpc-desktop
 # → target/release/rpc-desktop.exe
 ```
@@ -96,7 +103,7 @@ cargo test -p rpc-core
 
 ## 应用更新与发布
 
-Windows x64 正式构建在「设置 → 关于 → 检查更新」按 GitHub、Gitee 的顺序读取 `latest.json`；某个源不可用时继续尝试下一个。发现更高的正式版本后，点击「下载并安装」即可验签、安装并重启；某个源下载失败时会自动换用下一个同版本镜像。NSIS 安装版使用安装程序；便携版原地替换当前 EXE，保留文件名，旧 EXE 留在同目录的 `.packcraft-update-*` 下，可用于手动恢复。确认新版可用后可删除旧副本。旧版用户需先手动换用一次支持更新的正式构建。普通本地构建与分支 CI 产物不带发布公钥，不会联网检查。
+Windows x64 正式构建在「设置 → 关于 → 检查更新」按 GitHub、Gitee 的顺序读取 `latest.json`；某个源不可用时继续尝试下一个。发现更高的正式版本后，点击「下载并安装」即可验签、安装并重启；某个源下载失败时会自动换用下一个同版本镜像。Inno Setup 安装版用于首次安装或手动重装；自动更新始终下载便携 ZIP 并替换单文件 EXE（安装器只装这一个 EXE），保留文件名，旧 EXE 留在同目录的 `.packcraft-update-*` 下，可用于手动恢复。确认新版可用后可删除旧副本。旧版用户需先手动换用一次支持更新的正式构建。普通本地构建与分支 CI 产物不带发布公钥，不会联网检查。
 
 GitHub Actions 在分支推送和 PR 时构建前端、运行 `cargo test --workspace --locked`，并编译上传 Windows 桌面和 CLI 产物。只有推送与 `Cargo.toml` 中 `[workspace.package].version` 一致的正式标签（如 `v0.3.1`），且测试通过，才会打包并发布 GitHub Release。版本晋级规则见 [AGENTS.md](AGENTS.md)。
 
@@ -116,7 +123,7 @@ npm exec --yes --package=@tauri-apps/cli@2.13.0 -- tauri signer generate -w "$HO
 
 Gitee 镜像（可选）：
 
-1. 创建一个**独立的公开更新仓库**（例如 `Saskia-Gitee/PackCraft-Update`），默认分支 `master`，至少有一个提交。不要把 `update/latest.json` 放进 GitHub 自动镜像的代码仓库，镜像同步会覆盖它；代码镜像仓库可以继续单独存在。Gitee 发行版附件单文件上限 100MB、单仓库附件总容量 1GB；本项目的便携 ZIP 与 NSIS 安装包均在此限制内，长期发布需按需清理旧附件。
+1. 创建一个**独立的公开更新仓库**（例如 `Saskia-Gitee/PackCraft-Update`），默认分支 `master`，至少有一个提交。不要把 `update/latest.json` 放进 GitHub 自动镜像的代码仓库，镜像同步会覆盖它；代码镜像仓库可以继续单独存在。Gitee 发行版附件单文件上限 100MB、单仓库附件总容量 1GB；本项目的便携 ZIP 与 Inno Setup 安装包均在此限制内，长期发布需按需清理旧附件。
 2. 在 Gitee「设置 → 私人令牌」创建令牌，勾选 `projects` 权限。粘贴到 GitHub Secret 时不要带换行或空格，否则附件上传会返回 401。
 3. 在 GitHub 仓库的 Actions 设置中补充：
 
@@ -128,7 +135,7 @@ Gitee 镜像（可选）：
 | Variable | `GITEE_BRANCH` | 清单所在分支，通常 `master` |
 | Variable | `PACKCRAFT_GITEE_FEED` | `https://gitee.com/{owner}/{repo}/raw/{branch}/update/latest.json` |
 
-推送正式标签后，`mirror-gitee` job 会创建同名 Gitee 发行版，上传与 GitHub 完全相同的便携 ZIP 和 NSIS 安装包（保留原始字节和签名），并把指向 Gitee 资产的 `latest.json` 写入 Gitee 仓库的 `update/latest.json`。Gitee 发行版不重复托管独立的 `PackCraft.exe`，首次安装请下载便携 ZIP。客户端按 GitHub、Gitee 的顺序检查清单；某个源下载失败时会自动尝试下一个同版本镜像。Gitee 地址在构建时写入应用，因此设置好变量后的第一个正式版才会带上 Gitee 备用源。已发布客户端绑定其内置公钥，请用同一签名密钥发布后续版本。
+推送正式标签后，`mirror-gitee` job 会创建同名 Gitee 发行版，上传与 GitHub 完全相同的便携 ZIP 和 Inno Setup 安装包（保留原始字节和签名），并把指向 Gitee 资产的 `latest.json` 写入 Gitee 仓库的 `update/latest.json`。Gitee 发行版不重复托管独立的 `PackCraft.exe`，首次安装请下载 Inno Setup 安装包或便携 ZIP。客户端按 GitHub、Gitee 的顺序检查清单；某个源下载失败时会自动尝试下一个同版本镜像。Gitee 地址在构建时写入应用，因此设置好变量后的第一个正式版才会带上 Gitee 备用源。已发布客户端绑定其内置公钥，请用同一签名密钥发布后续版本。
 
 当前维护者配置：代码镜像 `Saskia-Gitee/PackCraft`，更新仓库 `Saskia-Gitee/PackCraft-Update`，分支 `master`，`PACKCRAFT_GITEE_FEED=https://gitee.com/Saskia-Gitee/PackCraft-Update/raw/master/update/latest.json`。v0.3.0 的 Gitee 回退地址指向代码镜像，已被镜像同步覆盖；v0.3.1 起改用独立更新仓库。
 

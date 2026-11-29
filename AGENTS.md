@@ -13,8 +13,13 @@
 ## 正式发布
 
 - 正式版使用 `vMAJOR.MINOR.PATCH` 标签，须与被标记提交中的 workspace 版本一致。分支推送、PR 和手动运行只构建、测试及保留 CI 产物；当前没有预览发布渠道。
-- 推送正式标签后由 `.github/workflows/windows.yml` 测试并生成 Windows x64 签名发行资产（便携版、NSIS 安装版和 `latest.json`）。确认发行版已公开且资产齐全再宣布发布成功。不要移动已发布的标签或覆盖其资产；修复后发布更高版本。
+- 推送正式标签后由 `.github/workflows/windows.yml` 测试并生成 Windows x64 签名发行资产（便携版、Inno Setup 安装版和 `latest.json`）。确认发行版已公开且资产齐全再宣布发布成功。不要移动已发布的标签或覆盖其资产；修复后发布更高版本。
 - 更新端仅接受更高的正式版本，以及使用内置公钥验证通过、且签名绑定版本号的更新包。维护者须备份同一套发布密钥；私钥只进 GitHub Actions Secrets，不进 Git、日志或发行资产。镜像必须保留原始资产字节和签名，只能调整下载地址。配置步骤见 [README](README.md#应用更新与发布)。
+
+## Windows 安装器
+
+- 安装器使用 Inno Setup（`installer/PackCraft.iss`），安装器与卸载器图标使用 `src-tauri/icons/icon.ico`；发布前需安装 Inno Setup 6。
+- 自动更新通过便携 ZIP 替换单文件 EXE；Tauri NSIS 安装已停用，旧 NSIS 用户需重新下载 Inno Setup 安装器。
 
 ## Gitee 镜像
 
