@@ -1,0 +1,13 @@
+# Build output and dependencies
+/target/
+/ui/node_modules/
+/ui/dist/
+/src-tauri/gen/
+/*.exe
+
+# Local tools and configuration
+/.omo/
+/.playwright-mcp/
+.env
+.env.*
+!.env.example
