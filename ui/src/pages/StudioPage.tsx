@@ -1,0 +1,921 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import clsx from "clsx";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Download,
+  Eraser,
+  FolderOpen,
+  Image as ImageIcon,
+  Info,
+  Plus,
+  Radar,
+  Rocket,
+  Search,
+  Sparkles,
+  Trash2,
+  WandSparkles,
+  X,
+  XCircle,
+} from "lucide-react";
+import { PageHeader } from "../components/PageHeader";
+import { VersionPicker } from "../components/VersionPicker";
+import { ColorField } from "../components/ColorField";
+import {
+  Badge,
+  Button,
+  Dot,
+  Field,
+  IconButton,
+  Input,
+  Panel,
+  ProgressBar,
+  SectionHeader,
+  Segmented,
+  Select,
+  Slider,
+  Spinner,
+  Switch,
+} from "../components/ui";
+import { invoke, toJobFailure } from "../lib/bridge";
+import { normalizeHex } from "../lib/format";
+import type {
+  CanvasResponse,
+  CatalogItem,
+  ClientAudioDeployResult,
+  CrosshairStyle,
+  CustomItemRule,
+  OverlayPackOptions,
+  SkyTargetRuntime,
+} from "../lib/types";
+import { useApp } from "../store/app";
+import { CrosshairCanvas, type PaintMode } from "./studio/CrosshairCanvas";
+import {
+  CROSSHAIR_STYLE_OPTIONS,
+  EASE,
+  HUD_TILES,
+  RAINBOW_GRADIENT,
+  SKY_OPTIONS,
+  emptyPixels,
+  hexToRgb,
+  ruleSummary,
+  type HudKey,
+} from "./studio/model";
+import { useOverlayBuild } from "./studio/useOverlayBuild";
+
+function Reveal({ index, children }: { index: number; children: ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: EASE, delay: index * 0.04 }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function LineRow({
+  label,
+  enabled,
+  onEnabled,
+  color,
+  onColor,
+  rainbow,
+  onRainbow,
+  width,
+  onWidth,
+}: {
+  label: string;
+  enabled: boolean;
+  onEnabled: (next: boolean) => void;
+  color: string;
+  onColor: (next: string) => void;
+  rainbow: boolean;
+  onRainbow: (next: boolean) => void;
+  width?: number;
+  onWidth?: (next: number) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface-2/30 px-3 py-2.5">
+      <div className="w-[124px] flex-none">
+        <Switch checked={enabled} onChange={onEnabled} label={label} />
+      </div>
+      <ColorField value={color} onChange={onColor} disabled={!enabled && !rainbow} />
+      <div className="w-[84px] flex-none">
+        <Switch checked={rainbow} onChange={onRainbow} label="彩虹" />
+      </div>
+      {width !== undefined && onWidth && (
+        <div className="w-[148px] flex-none">
+          <Slider
+            value={width}
+            onChange={onWidth}
+            min={0.5}
+            max={8}
+            step={0.5}
+            label="线宽"
+            format={(value) => `${value.toFixed(1)}×`}
+          />
+        </div>
+      )}
+      <div
+        className="ml-auto h-[3px] w-10 flex-none rounded-full"
+        style={{ background: rainbow ? RAINBOW_GRADIENT : color }}
+      />
+    </div>
+  );
+}
+
+export function StudioPage() {
+  const settings = useApp((s) => s.settings);
+  const targets = useApp((s) => s.targets);
+  const presets = useApp((s) => s.presets);
+  const ready = useApp((s) => s.ready);
+  const toast = useApp((s) => s.toast);
+  const { busy, stage, percent, result, error, build, cancel } = useOverlayBuild();
+
+  const [target, setTarget] = useState(settings.target || "1.21.10");
+  const [outputPath, setOutputPath] = useState("D:\\Desktop\\Custom-Overlay.zip");
+  const [description, setDescription] = useState("§bResourcePack §r&#FF88CC专属覆盖包");
+  const [iconPath, setIconPath] = useState("");
+  const [iconPreview, setIconPreview] = useState<string | null>(null);
+
+  const [enableCrosshair, setEnableCrosshair] = useState(true);
+  const [rainbowCrosshair, setRainbowCrosshair] = useState(false);
+  const [hideAttackIndicator, setHideAttackIndicator] = useState(false);
+  const [pixels, setPixels] = useState<number[]>(emptyPixels);
+  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
+  const [drawColor, setDrawColor] = useState("#FFFFFF");
+  const [genStyle, setGenStyle] = useState<CrosshairStyle>("Cross");
+  const [genLength, setGenLength] = useState(4);
+  const [genThickness, setGenThickness] = useState(1);
+  const [genGap, setGenGap] = useState(1);
+  const [genOutline, setGenOutline] = useState(true);
+
+  const [enableGlint, setEnableGlint] = useState(false);
+  const [glintColor, setGlintColor] = useState("#FF66CC");
+  const [rainbowGlint, setRainbowGlint] = useState(false);
+  const [enableFishing, setEnableFishing] = useState(false);
+  const [fishingColor, setFishingColor] = useState("#00FFCC");
+  const [fishingRainbow, setFishingRainbow] = useState(false);
+  const [fishingWidth, setFishingWidth] = useState(2);
+  const [enableOutline, setEnableOutline] = useState(false);
+  const [outlineColor, setOutlineColor] = useState("#FF4466");
+  const [outlineRainbow, setOutlineRainbow] = useState(false);
+  const [outlineWidth, setOutlineWidth] = useState(2);
+
+  const [hud, setHud] = useState<Record<HudKey, boolean>>({
+    sharpness: false,
+    goldenDurability: false,
+    bowEnchantments: false,
+    armorProtection: false,
+    highlightNames: false,
+    clearTooltips: false,
+    rainbowOutline: false,
+  });
+  const [hudNameBg, setHudNameBg] = useState("#FF99CC");
+
+  const [itemQuery, setItemQuery] = useState("sword");
+  const [searchResults, setSearchResults] = useState<CatalogItem[]>([]);
+  const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
+  const [guiScale, setGuiScale] = useState(1);
+  const [handScale, setHandScale] = useState(1);
+  const [itemOutlineEnabled, setItemOutlineEnabled] = useState(false);
+  const [itemOutlineHex, setItemOutlineHex] = useState("#FF3333");
+  const [itemOutlineRainbow, setItemOutlineRainbow] = useState(false);
+  const [itemRename, setItemRename] = useState("");
+  const [rules, setRules] = useState<CustomItemRule[]>([]);
+
+  const [viaItems, setViaItems] = useState(false);
+  const [viaSounds, setViaSounds] = useState(false);
+  const [autoNetherite, setAutoNetherite] = useState(false);
+  const [autoNetheriteSword, setAutoNetheriteSword] = useState(false);
+  const [fixModelIntegrity, setFixModelIntegrity] = useState(false);
+  const [skyRuntime, setSkyRuntime] = useState<SkyTargetRuntime>("Preserve");
+  const [clientDir, setClientDir] = useState("");
+  const [deploying, setDeploying] = useState(false);
+
+  const bootstrappedRef = useRef(false);
+
+  const loadPreset = useCallback(
+    async (id: string) => {
+      try {
+        const response = await invoke<CanvasResponse>("crosshair_load_builtin", { presetId: id });
+        setPixels(response.pixels);
+        setSelectedPreset(id);
+      } catch (err) {
+        toast("error", "加载准星预设失败", toJobFailure(err).message);
+      }
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    if (!ready || bootstrappedRef.current || presets.length === 0) return;
+    bootstrappedRef.current = true;
+    void loadPreset(presets[0].id);
+  }, [ready, presets, loadPreset]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      void invoke<CatalogItem[]>("search_items", { target, query: itemQuery, limit: 35 })
+        .then((items) => {
+          setSearchResults(items);
+          setSelectedItem((prev) => (prev && items.some((item) => item.id === prev.id) ? prev : (items[0] ?? null)));
+        })
+        .catch(() => setSearchResults([]));
+    }, 180);
+    return () => window.clearTimeout(handle);
+  }, [target, itemQuery]);
+
+  const paint = useCallback(
+    (index: number, mode: PaintMode) => {
+      const [r, g, b] = hexToRgb(drawColor);
+      setPixels((prev) => {
+        const next = prev.slice();
+        const off = index * 4;
+        if (mode === "erase") {
+          next[off] = 0;
+          next[off + 1] = 0;
+          next[off + 2] = 0;
+          next[off + 3] = 0;
+        } else {
+          next[off] = r;
+          next[off + 1] = g;
+          next[off + 2] = b;
+          next[off + 3] = 255;
+        }
+        return next;
+      });
+      setSelectedPreset(null);
+    },
+    [drawColor],
+  );
+
+  const clearCanvas = () => {
+    setPixels(emptyPixels());
+    setSelectedPreset(null);
+  };
+
+  const generate = async () => {
+    try {
+      const response = await invoke<CanvasResponse>("crosshair_generate", {
+        spec: {
+          style: genStyle,
+          length: genLength,
+          thickness: genThickness,
+          gap: genGap,
+          outline: genOutline,
+          color_hex: normalizeHex(drawColor),
+        },
+      });
+      setPixels(response.pixels);
+      setSelectedPreset(null);
+    } catch (err) {
+      toast("error", "生成准星失败", toJobFailure(err).message);
+    }
+  };
+
+  const importCrosshair = async () => {
+    try {
+      const path = await invoke<string | null>("pick_file", { filters: ["png", "zip", "rar"] });
+      if (!path) return;
+      const response = await invoke<CanvasResponse>("crosshair_import", { path });
+      setPixels(response.pixels);
+      setSelectedPreset(null);
+      setEnableCrosshair(true);
+      toast("success", "准星已导入", "已从外部文件导入准星至画布。");
+    } catch (err) {
+      toast("error", "导入准星失败", toJobFailure(err).message);
+    }
+  };
+
+  const browseOutput = async () => {
+    try {
+      const path = await invoke<string | null>("pick_save_path", {
+        defaultName: "Custom-Overlay.zip",
+        extension: "zip",
+      });
+      if (path) setOutputPath(path);
+    } catch (err) {
+      toast("error", "选择输出路径失败", toJobFailure(err).message);
+    }
+  };
+
+  const browseIcon = async () => {
+    try {
+      const path = await invoke<string | null>("pick_file", { filters: ["png", "jpg", "jpeg"] });
+      if (!path) return;
+      setIconPath(path);
+      const preview = await invoke<string>("prepare_icon", { path });
+      setIconPreview(preview);
+    } catch (err) {
+      toast("error", "图标预览失败", toJobFailure(err).message);
+    }
+  };
+
+  const toggleHud = (key: HudKey, next?: boolean) => {
+    setHud((prev) => ({ ...prev, [key]: next ?? !prev[key] }));
+  };
+
+  const addRule = () => {
+    if (!selectedItem) return;
+    setRules((prev) => [
+      ...prev,
+      {
+        item_id: selectedItem.id,
+        hand_scale: Math.round(handScale * 100) / 100,
+        gui_scale: Math.round(guiScale * 100) / 100,
+        outline_color_hex: itemOutlineEnabled && !itemOutlineRainbow ? normalizeHex(itemOutlineHex) : null,
+        rainbow_outline: itemOutlineEnabled && itemOutlineRainbow,
+        custom_display_name: itemRename.trim() || null,
+      },
+    ]);
+  };
+
+  const discover = async () => {
+    try {
+      const found = await invoke<string[]>("discover_clients", { hint: clientDir || null });
+      if (found.length > 0) {
+        setClientDir(found[0]);
+        toast("info", "已探测到客户端", found[0]);
+      } else {
+        toast("info", "未探测到客户端", "请手动输入客户端路径。");
+      }
+    } catch (err) {
+      toast("error", "客户端探测失败", toJobFailure(err).message);
+    }
+  };
+
+  const deploy = async () => {
+    setDeploying(true);
+    try {
+      const response = await invoke<ClientAudioDeployResult>("deploy_client", {
+        clientDir,
+        pack: outputPath,
+      });
+      const detail = response.warnings.length > 0 ? `${response.summary} ${response.warnings.join("；")}` : response.summary;
+      toast(response.deployed ? "success" : "info", "客户端部署", detail);
+    } catch (err) {
+      toast("error", "部署失败", toJobFailure(err).message);
+    } finally {
+      setDeploying(false);
+    }
+  };
+
+  const hudAny = Object.values(hud).some(Boolean);
+
+  const handleBuild = async () => {
+    const options: OverlayPackOptions = {
+      output_path: outputPath,
+      target,
+      description: description.trim() || null,
+      icon_path: iconPath.trim() || null,
+      fix_model_integrity: fixModelIntegrity,
+      auto_netherite: autoNetherite || autoNetheriteSword,
+      auto_netherite_sword: autoNetheriteSword,
+      sky_runtime: skyRuntime,
+      glint:
+        enableGlint || rainbowGlint
+          ? {
+              color_hex: enableGlint ? normalizeHex(glintColor) : null,
+              rainbow: rainbowGlint,
+              restore_vanilla: false,
+            }
+          : null,
+      lines:
+        enableFishing || fishingRainbow || enableOutline || outlineRainbow
+          ? {
+              fishing_color_hex: enableFishing ? normalizeHex(fishingColor) : null,
+              outline_color_hex: enableOutline ? normalizeHex(outlineColor) : null,
+              fishing_rainbow: fishingRainbow,
+              outline_rainbow: outlineRainbow,
+              fishing_width: enableFishing ? fishingWidth : null,
+              outline_width: enableOutline ? outlineWidth : null,
+            }
+          : null,
+      crosshair:
+        enableCrosshair || rainbowCrosshair || hideAttackIndicator
+          ? {
+              builtin_id: null,
+              source_file_path: null,
+              generator: null,
+              custom_rgba_pixels: enableCrosshair ? pixels : null,
+              canvas_size: 15,
+              rainbow: rainbowCrosshair,
+              attack_indicator: hideAttackIndicator ? false : null,
+            }
+          : null,
+      builtin_hud: hudAny
+        ? {
+            sharpness: hud.sharpness,
+            golden_durability: hud.goldenDurability,
+            bow_enchantments: hud.bowEnchantments,
+            armor_protection: hud.armorProtection,
+            highlight_names: hud.highlightNames,
+            highlight_bg_color_hex: hud.highlightNames ? normalizeHex(hudNameBg) : null,
+            clear_tooltips: hud.clearTooltips,
+            rainbow_outline: hud.rainbowOutline,
+          }
+        : null,
+      custom_items: rules.length > 0 ? rules : null,
+      enable_via_items: viaItems,
+      enable_via_sounds: viaSounds,
+      dry_run: false,
+    };
+    await build(options);
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="OVERLAY STUDIO"
+        title="覆盖包工坊"
+        description="无需输入包，从零合成准星、附魔流光、鱼竿/方块选框、7 项 PVP HUD 与单物品缩放描边。"
+        actions={
+          <>
+            <VersionPicker value={target} onChange={setTarget} targets={targets} className="w-[210px]" />
+            <Button variant="primary" onClick={() => void handleBuild()} disabled={!outputPath.trim() || busy}>
+              {busy ? <Spinner size={15} /> : <Sparkles size={15} />}
+              {busy ? "生成中…" : "生成覆盖包"}
+            </Button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-5 @min-[880px]:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <Reveal index={0}>
+            <Panel className="p-5" glow>
+              <SectionHeader
+                eyebrow="CROSSHAIR"
+                title="准星工坊"
+                description="15×15 像素画布，实时预览，支持内置预设与参数生成。"
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+                <Switch checked={enableCrosshair} onChange={setEnableCrosshair} label="启用自定义准星" />
+                <Switch checked={rainbowCrosshair} onChange={setRainbowCrosshair} label="动态彩虹" />
+                <Switch checked={hideAttackIndicator} onChange={setHideAttackIndicator} label="隐藏攻击指示器" />
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
+                <div className="flex min-w-0 flex-col gap-3">
+                  <CrosshairCanvas pixels={pixels} drawColor={drawColor} onPaint={paint} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ColorField value={drawColor} onChange={setDrawColor} label="绘制颜色" />
+                    <Button variant="ghost" size="sm" onClick={clearCanvas}>
+                      <Eraser size={13} />
+                      清空画布
+                    </Button>
+                  </div>
+                  <Button variant="secondary" size="sm" onClick={() => void importCrosshair()}>
+                    <Download size={13} />
+                    导入 PNG/包…
+                  </Button>
+                </div>
+
+                <div className="flex min-w-0 flex-col gap-4">
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="eyebrow">内置预设</span>
+                      <span className="truncate text-[11px] text-faint">
+                        {selectedPreset
+                          ? presets.find((preset) => preset.id === selectedPreset)?.name ?? `${presets.length} 款`
+                          : `${presets.length} 款`}
+                      </span>
+                    </div>
+                    <div className="scroll-area grid max-h-[188px] grid-cols-5 gap-1.5 overflow-y-auto pr-1">
+                      {presets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          title={preset.name}
+                          onClick={() => void loadPreset(preset.id)}
+                          className={clsx(
+                            "flex items-center justify-center rounded-lg border p-1 transition-colors",
+                            selectedPreset === preset.id
+                              ? "border-accent/60 bg-accent/10"
+                              : "border-line bg-surface-2 hover:border-line-strong",
+                          )}
+                        >
+                          <img
+                            src={preset.preview}
+                            alt={preset.name}
+                            className="pixelated h-11 w-11 rounded bg-[#101319]"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/40 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="eyebrow">参数生成器</span>
+                      <Segmented options={CROSSHAIR_STYLE_OPTIONS} value={genStyle} onChange={setGenStyle} size="sm" />
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      <Slider label="臂长" value={genLength} onChange={setGenLength} min={1} max={7} />
+                      <Slider label="粗细" value={genThickness} onChange={setGenThickness} min={1} max={3} />
+                      <Slider label="间隙" value={genGap} onChange={setGenGap} min={0} max={4} />
+                    </div>
+                    <Switch checked={genOutline} onChange={setGenOutline} label="自动黑边描边" />
+                    <Button variant="secondary" size="sm" onClick={() => void generate()}>
+                      <WandSparkles size={13} />
+                      生成到画布
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </Panel>
+          </Reveal>
+
+          <Reveal index={1}>
+            <Panel className="p-5">
+              <SectionHeader
+                eyebrow="SHADERS"
+                title="附魔光效与线条"
+                description="自定义附魔流光、鱼竿线与方块选框的配色和线宽。"
+              />
+              <div className="mt-4 flex flex-col gap-2.5">
+                <LineRow
+                  label="附魔光效"
+                  enabled={enableGlint}
+                  onEnabled={setEnableGlint}
+                  color={glintColor}
+                  onColor={setGlintColor}
+                  rainbow={rainbowGlint}
+                  onRainbow={setRainbowGlint}
+                />
+                <LineRow
+                  label="鱼竿线"
+                  enabled={enableFishing}
+                  onEnabled={setEnableFishing}
+                  color={fishingColor}
+                  onColor={setFishingColor}
+                  rainbow={fishingRainbow}
+                  onRainbow={setFishingRainbow}
+                  width={fishingWidth}
+                  onWidth={setFishingWidth}
+                />
+                <LineRow
+                  label="方块选框"
+                  enabled={enableOutline}
+                  onEnabled={setEnableOutline}
+                  color={outlineColor}
+                  onColor={setOutlineColor}
+                  rainbow={outlineRainbow}
+                  onRainbow={setOutlineRainbow}
+                  width={outlineWidth}
+                  onWidth={setOutlineWidth}
+                />
+              </div>
+            </Panel>
+          </Reveal>
+
+          <Reveal index={2}>
+            <Panel className="p-5">
+              <SectionHeader
+                eyebrow="PVP HUD"
+                title="7 项内置 PVP HUD"
+                description="点选需要注入的 HUD 模块，生成时一并写入覆盖包。"
+              />
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {HUD_TILES.map((tile) => {
+                  const Icon = tile.icon;
+                  const active = hud[tile.key];
+                  return (
+                    <button
+                      key={tile.key}
+                      type="button"
+                      onClick={() => toggleHud(tile.key)}
+                      className={clsx(
+                        "relative flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all",
+                        active ? "border-accent/60 bg-accent/10" : "border-line bg-surface-2/40 hover:border-line-strong",
+                      )}
+                    >
+                      <span
+                        className={clsx(
+                          "flex h-8 w-8 items-center justify-center rounded-lg border",
+                          active ? "border-accent/30 bg-accent/15 text-accent" : "border-line bg-surface-2 text-muted",
+                        )}
+                      >
+                        <Icon size={15} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12px] font-medium text-ink">{tile.label}</span>
+                        <span className="block truncate text-[10px] text-faint">{tile.tag}</span>
+                      </span>
+                      <span
+                        className={clsx(
+                          "absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full border",
+                          active ? "border-accent bg-accent text-accent-ink" : "border-line-strong",
+                        )}
+                      >
+                        {active && <Check size={10} strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <AnimatePresence initial={false}>
+                {hud.highlightNames && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: EASE }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface-2/30 px-3 py-2.5">
+                      <span className="text-[12px] text-muted">昵称底色</span>
+                      <ColorField value={hudNameBg} onChange={setHudNameBg} />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </Panel>
+          </Reveal>
+        </div>
+
+        <div className="scroll-area flex min-w-0 flex-col gap-5 xl:sticky xl:top-0 xl:max-h-[calc(100vh-96px)] xl:self-start xl:overflow-y-auto xl:pr-1">
+          <Reveal index={3}>
+              <Panel className="p-5">
+                <SectionHeader eyebrow="OUTPUT" title="输出与封面" description="设置生成路径、包简介与封面图标。" />
+                <div className="mt-4 flex flex-col gap-3">
+                  <Field label="输出路径" hint=".zip">
+                    <div className="flex gap-2">
+                      <Input
+                        value={outputPath}
+                        onChange={(event) => setOutputPath(event.target.value)}
+                        placeholder="输出覆盖包 zip 路径"
+                        className="mono min-w-0 flex-1 text-[12px]"
+                      />
+                      <Button variant="secondary" onClick={() => void browseOutput()} className="flex-none">
+                        <FolderOpen size={14} />
+                        浏览
+                      </Button>
+                    </div>
+                  </Field>
+                  <Field label="包简介" hint="支持 § 与 &#RRGGBB">
+                    <Input
+                      value={description}
+                      onChange={(event) => setDescription(event.target.value)}
+                      placeholder="包简介（支持 § 颜色码）"
+                    />
+                  </Field>
+                  <Field label="封面图标" hint="PNG / JPG">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void browseIcon()}
+                        className="flex h-12 w-12 flex-none items-center justify-center overflow-hidden rounded-xl border border-line-strong bg-surface-2"
+                      >
+                        {iconPreview ? (
+                          <img src={iconPreview} alt="封面预览" className="h-full w-full object-cover" />
+                        ) : (
+                          <ImageIcon size={18} className="text-faint" />
+                        )}
+                      </button>
+                      <Button variant="secondary" size="sm" onClick={() => void browseIcon()}>
+                        <ImageIcon size={13} />
+                        选择图标 (PNG/JPG)
+                      </Button>
+                    </div>
+                  </Field>
+                </div>
+              </Panel>
+            </Reveal>
+
+            <Reveal index={4}>
+              <Panel className="p-5">
+                <SectionHeader
+                  eyebrow="BUILD STATUS"
+                  title="生成状态"
+                  actions={
+                    <Dot
+                      tone={busy ? "accent" : error ? "danger" : result ? "success" : "neutral"}
+                      pulse={busy}
+                    />
+                  }
+                />
+                <div className="mt-4 flex flex-col gap-3">
+                  {busy ? (
+                    <>
+                      <div className="flex items-center gap-2 text-[12.5px] text-ink">
+                        <Spinner size={14} />
+                        {stage || "正在生成…"}
+                      </div>
+                      <ProgressBar value={percent} indeterminate={percent == null} />
+                      <Button variant="ghost" size="sm" onClick={() => void cancel()} className="self-start">
+                        <X size={13} />
+                        取消任务
+                      </Button>
+                    </>
+                  ) : error ? (
+                    <div className="flex items-start gap-2 rounded-xl border border-danger/25 bg-danger/10 px-3 py-2.5 text-[12px] text-danger">
+                      <AlertTriangle size={14} className="mt-0.5 flex-none" />
+                      <span className="min-w-0">{error}</span>
+                    </div>
+                  ) : result ? (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center gap-2 text-[12.5px] text-ink">
+                        <CheckCircle2 size={15} className="text-ok" />
+                        覆盖包生成成功
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone="accent">{result.report.output_file_count} 个文件</Badge>
+                        <Badge tone={result.verification.passed ? "success" : "danger"}>
+                          {result.verification.passed ? (
+                            <>
+                              <Check size={11} />
+                              校验通过
+                            </>
+                          ) : (
+                            <>
+                              <XCircle size={11} />
+                              校验存在失败
+                            </>
+                          )}
+                        </Badge>
+                      </div>
+                      <div className="mono truncate text-[11px] text-faint" title={result.output_path}>
+                        {result.output_path}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-2 text-[12px] leading-relaxed text-faint">
+                      <Info size={14} className="mt-0.5 flex-none" />
+                      尚未生成覆盖包。配置完成后点击右上角「生成覆盖包」。
+                    </div>
+                  )}
+                </div>
+              </Panel>
+            </Reveal>
+
+          <Reveal index={5}>
+            <Panel className="p-5">
+              <SectionHeader
+                eyebrow="CUSTOM ITEMS"
+                title="单物品缩放 / 描边 / 改名"
+                description="为单个物品添加独立规则。"
+              />
+              <div className="mt-4 flex flex-col gap-3">
+                <Field label="搜索物品" hint="中英文 / ID">
+                  <div className="relative">
+                    <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+                    <Input
+                      value={itemQuery}
+                      onChange={(event) => setItemQuery(event.target.value)}
+                      placeholder="搜索物品（中英文 / ID）"
+                      className="input-icon-left"
+                    />
+                  </div>
+                </Field>
+                <Field label="匹配结果" hint={`${searchResults.length} 项`}>
+                  <div className="scroll-area max-h-[168px] overflow-y-auto rounded-xl border border-line bg-surface-2/30 p-1">
+                    {searchResults.length === 0 ? (
+                      <div className="px-3 py-6 text-center text-[12px] text-faint">没有匹配的物品</div>
+                    ) : (
+                      searchResults.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSelectedItem(item)}
+                          className={clsx(
+                            "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors",
+                            selectedItem?.id === item.id ? "bg-accent/10 text-ink" : "text-muted hover:bg-surface-2",
+                          )}
+                        >
+                          <span className="min-w-0 flex-1 truncate text-[12px]">
+                            {item.chinese} <span className="text-faint">({item.english} · {item.id})</span>
+                          </span>
+                          {selectedItem?.id === item.id && <Check size={12} className="flex-none text-accent" />}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Slider
+                    label="GUI 缩放"
+                    value={guiScale}
+                    onChange={setGuiScale}
+                    min={0.25}
+                    max={4}
+                    step={0.05}
+                    format={(value) => value.toFixed(2)}
+                  />
+                  <Slider
+                    label="手持缩放"
+                    value={handScale}
+                    onChange={setHandScale}
+                    min={0.25}
+                    max={4}
+                    step={0.05}
+                    format={(value) => value.toFixed(2)}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="w-[84px] flex-none">
+                    <Switch checked={itemOutlineEnabled} onChange={setItemOutlineEnabled} label="描边" />
+                  </div>
+                  <ColorField value={itemOutlineHex} onChange={setItemOutlineHex} disabled={!itemOutlineEnabled} />
+                  <div className="w-[84px] flex-none">
+                    <Switch checked={itemOutlineRainbow} onChange={setItemOutlineRainbow} label="彩虹" />
+                  </div>
+                </div>
+                <Field label="重命名（可选）">
+                  <Input
+                    value={itemRename}
+                    onChange={(event) => setItemRename(event.target.value)}
+                    placeholder="自定义显示名"
+                  />
+                </Field>
+                <Button variant="secondary" onClick={addRule} disabled={!selectedItem}>
+                  <Plus size={14} />
+                  添加规则
+                </Button>
+                <div className="flex flex-col gap-2">
+                  <AnimatePresence initial={false}>
+                    {rules.map((rule, index) => (
+                      <motion.div
+                        key={`${rule.item_id}-${index}`}
+                        layout
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: 12 }}
+                        transition={{ duration: 0.18, ease: EASE }}
+                        className="flex items-center gap-2 rounded-xl border border-line bg-surface-2/40 px-3 py-2"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">{ruleSummary(rule)}</span>
+                        <IconButton label="移除规则" onClick={() => setRules((prev) => prev.filter((_, i) => i !== index))}>
+                          <Trash2 size={13} />
+                        </IconButton>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                  {rules.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-[11.5px] text-faint">
+                      尚未添加规则
+                    </div>
+                  )}
+                </div>
+              </div>
+            </Panel>
+          </Reveal>
+
+          <Reveal index={6}>
+            <Panel className="p-5">
+              <SectionHeader
+                eyebrow="COMPAT & DEPLOY"
+                title="跨协议 / 部署"
+                description="协议补全、下界合金合成与客户端部署。"
+              />
+              <div className="mt-4 flex flex-col gap-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <Switch checked={viaItems} onChange={setViaItems} label="ViaItems 高版物品模型补全" />
+                  <Switch checked={viaSounds} onChange={setViaSounds} label="ViaSounds 高版音效补全" />
+                  <Switch checked={autoNetherite} onChange={setAutoNetherite} label="自动合成下界合金" />
+                  <Switch checked={autoNetheriteSword} onChange={setAutoNetheriteSword} label="包含下界合金剑" />
+                  <Switch checked={fixModelIntegrity} onChange={setFixModelIntegrity} label="修复模型完整性" />
+                </div>
+                <Field label="天空运行时">
+                  <Select value={skyRuntime} onChange={(event) => setSkyRuntime(event.target.value as SkyTargetRuntime)}>
+                    {SKY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="客户端目录" hint="网易 1.20.1 布吉岛">
+                  <Input
+                    value={clientDir}
+                    onChange={(event) => setClientDir(event.target.value)}
+                    placeholder="留空后点击自动探测"
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => void discover()}>
+                    <Radar size={14} />
+                    自动探测
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void deploy()}
+                    disabled={deploying || !clientDir.trim()}
+                  >
+                    {deploying ? <Spinner size={14} /> : <Rocket size={14} />}
+                    安全部署到客户端
+                  </Button>
+                </div>
+              </div>
+            </Panel>
+          </Reveal>
+        </div>
+      </div>
+    </div>
+  );
+}
+

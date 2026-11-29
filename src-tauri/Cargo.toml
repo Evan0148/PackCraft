@@ -1,0 +1,21 @@
+[package]
+name = "rpc-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Desktop workbench for ResourcePack-Conversion (Tauri shell)"
+
+[lib]
+name = "rpc_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+rpc-core = { path = "../crates/rpc-core" }
+base64 = "0.22"
+rfd = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tauri = { version = "2", features = [] }

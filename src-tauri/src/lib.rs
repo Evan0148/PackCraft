@@ -1,0 +1,46 @@
+mod commands;
+mod dto;
+mod state;
+
+use state::AppState;
+
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::list_targets,
+            commands::list_crosshair_presets,
+            commands::search_items,
+            commands::analyze,
+            commands::convert,
+            commands::split_analyze,
+            commands::split_run,
+            commands::build_overlay,
+            commands::verify,
+            commands::cancel_job,
+            commands::cancel_all_jobs,
+            commands::active_jobs,
+            commands::crosshair_load_builtin,
+            commands::crosshair_generate,
+            commands::crosshair_from_canvas,
+            commands::crosshair_import,
+            commands::prepare_icon,
+            commands::discover_clients,
+            commands::deploy_client,
+            commands::load_settings,
+            commands::save_settings,
+            commands::get_app_info,
+            commands::path_sizes,
+            commands::pick_file,
+            commands::pick_files,
+            commands::pick_directory,
+            commands::pick_save_path,
+            commands::save_text_file,
+            commands::save_binary_file,
+            commands::reveal_path,
+            commands::open_path,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running ResourcePack Conversion");
+}
+
