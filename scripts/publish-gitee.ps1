@@ -102,7 +102,7 @@ function Get-GiteeList {
 
 function Get-GiteeFileSha {
     param([string]$Path)
-    $uri = "$api/contents/$Path?access_token=$tokenQuery&ref=$branchQuery"
+    $uri = "$api/contents/${Path}?access_token=$tokenQuery&ref=$branchQuery"
     try {
         $existing = Invoke-RestMethod -Method Get -Uri $uri
         if ($existing -is [array]) {
