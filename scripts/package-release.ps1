@@ -22,8 +22,9 @@ $endpoints = @("$base/latest/download/latest.json")
 if ($env:PACKCRAFT_GITEE_FEED) {
     $mirror = [uri]$env:PACKCRAFT_GITEE_FEED
     if ($mirror.Scheme -cne 'https' -or $mirror.Host -cne 'gitee.com' -or
-        !$mirror.IsDefaultPort -or $mirror.UserInfo) {
-        throw 'PACKCRAFT_GITEE_FEED 必须是公开的 gitee.com HTTPS 清单地址。'
+        !$mirror.IsDefaultPort -or $mirror.UserInfo -or
+        !$mirror.AbsolutePath.EndsWith('/update/latest.json', [StringComparison]::Ordinal)) {
+        throw 'PACKCRAFT_GITEE_FEED 必须是公开的 gitee.com HTTPS 地址，且指向 /update/latest.json。'
     }
     $endpoints += $mirror.AbsoluteUri
 }

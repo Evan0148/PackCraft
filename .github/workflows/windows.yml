@@ -80,3 +80,25 @@ jobs:
           $assets = Get-ChildItem -LiteralPath release-assets -File | ForEach-Object FullName
           gh release create $env:GITHUB_REF_NAME @assets --repo $env:GITHUB_REPOSITORY --verify-tag --latest --generate-notes --title "PackCraft $env:GITHUB_REF_NAME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  mirror-gitee:
+    needs: publish
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: PackCraft-release
+          path: release-assets
+      - name: Mirror signed assets to Gitee
+        shell: pwsh
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          GITEE_BRANCH: ${{ vars.GITEE_BRANCH }}
+          PACKCRAFT_GITEE_FEED: ${{ vars.PACKCRAFT_GITEE_FEED }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/publish-gitee.ps1 -Tag $env:GITHUB_REF_NAME -AssetsDir release-assets
