@@ -15,3 +15,8 @@
 - 正式版使用 `vMAJOR.MINOR.PATCH` 标签，须与被标记提交中的 workspace 版本一致。分支推送、PR 和手动运行只构建、测试及保留 CI 产物；当前没有预览发布渠道。
 - 推送正式标签后由 `.github/workflows/windows.yml` 测试并生成 Windows x64 签名发行资产（便携版、NSIS 安装版和 `latest.json`）。确认发行版已公开且资产齐全再宣布发布成功。不要移动已发布的标签或覆盖其资产；修复后发布更高版本。
 - 更新端仅接受更高的正式版本，以及使用内置公钥验证通过、且签名绑定版本号的更新包。维护者须备份同一套发布密钥；私钥只进 GitHub Actions Secrets，不进 Git、日志或发行资产。镜像必须保留原始资产字节和签名，只能调整下载地址。配置步骤见 [README](README.md#应用更新与发布)。
+
+## Gitee 镜像
+
+- 正式标签发布后，`mirror-gitee` job 将同一份签名资产同步到 Gitee；Gitee 令牌只进 GitHub Actions Secrets，不得写入仓库、日志或发行资产。
+- Gitee 清单固定为 `https://gitee.com/{owner}/{repo}/raw/{branch}/update/latest.json`，`PACKCRAFT_GITEE_FEED` 必须与之一致；镜像失败时不得宣布该版本已完整发布。
