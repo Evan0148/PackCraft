@@ -117,7 +117,7 @@ npm exec --yes --package=@tauri-apps/cli@2.13.0 -- tauri signer generate -w "$HO
 Gitee 镜像（可选）：
 
 1. 在 Gitee 创建公开仓库（例如 `Evan0148/PackCraft`），至少有一个提交和 `master` 分支。Gitee 发行版附件单文件上限 100MB、单仓库附件总容量 1GB；本项目的便携 ZIP 与 NSIS 安装包均在此限制内，长期发布需按需清理旧附件。
-2. 在 Gitee「设置 → 私人令牌」创建令牌，勾选 `projects` 权限。
+2. 在 Gitee「设置 → 私人令牌」创建令牌，勾选 `projects` 权限。粘贴到 GitHub Secret 时不要带换行或空格，否则附件上传会返回 401。
 3. 在 GitHub 仓库的 Actions 设置中补充：
 
 | 类型 | 名称 | 内容 |
