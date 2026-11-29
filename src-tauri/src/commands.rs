@@ -153,7 +153,7 @@ pub async fn convert(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ConversionResult, JobError> {
-    let token = state.register(&job_id);
+    let token = state.register(&job_id).map_err(failed)?;
     let jid = job_id.clone();
     let app_handle = app.clone();
 
@@ -198,7 +198,7 @@ pub async fn split_run(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<SplitResult, JobError> {
-    let token = state.register(&job_id);
+    let token = state.register(&job_id).map_err(failed)?;
     let jid = job_id.clone();
     let app_handle = app.clone();
 
@@ -234,7 +234,7 @@ pub async fn build_overlay(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ConversionResult, JobError> {
-    let token = state.register(&job_id);
+    let token = state.register(&job_id).map_err(failed)?;
     let jid = job_id.clone();
     let app_handle = app.clone();
 
