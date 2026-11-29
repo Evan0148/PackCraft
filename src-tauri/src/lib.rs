@@ -1,13 +1,24 @@
 mod commands;
 mod dto;
 mod state;
+#[cfg(windows)]
+mod updater;
 
 use state::AppState;
 
 pub fn run() {
-    tauri::Builder::default()
-        .manage(AppState::default())
+    let builder = tauri::Builder::default().manage(AppState::default());
+    #[cfg(windows)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::UpdateSession::default());
+
+    builder
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            updater::check_update,
+            #[cfg(windows)]
+            updater::install_update,
             commands::list_targets,
             commands::list_crosshair_presets,
             commands::search_items,
