@@ -82,6 +82,18 @@ function Invoke-GiteeGet {
     }
 }
 
+function Get-GiteeList {
+    param([string]$Path)
+    $result = Invoke-GiteeGet $Path
+    if ($null -eq $result) {
+        return @()
+    }
+    if ($result -is [System.Array]) {
+        return $result
+    }
+    return @($result)
+}
+
 function Get-GiteeFileSha {
     param([string]$Path)
     $uri = "$api/contents/$Path?access_token=$tokenQuery&ref=$branchQuery"
@@ -100,7 +112,7 @@ function Get-GiteeFileSha {
     }
 }
 
-$releases = @(Invoke-GiteeGet '/releases?per_page=100')
+$releases = Get-GiteeList '/releases?per_page=100'
 $release = $releases | Where-Object { $_.tag_name -eq $Tag } | Select-Object -First 1
 if ($null -eq $release) {
     $notes = "PackCraft $Tag"
@@ -126,7 +138,7 @@ if ($null -eq $release) {
 }
 $releaseId = $release.id
 
-$attachments = @(Invoke-GiteeGet "/releases/$releaseId/attach_files")
+$attachments = Get-GiteeList "/releases/$releaseId/attach_files"
 foreach ($attachment in $attachments) {
     if ($assets.Name -contains $attachment.name) {
         Invoke-GiteeJson -Method Delete -Path "/releases/$releaseId/attach_files/$($attachment.id)?access_token=$tokenQuery" -Body $null
