@@ -19,3 +19,11 @@ rfd = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", features = [] }
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "system-proxy"] }
+tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
+tempfile = "3"
+tokio = { version = "1", features = ["sync"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
