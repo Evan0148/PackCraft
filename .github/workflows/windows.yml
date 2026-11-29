@@ -1,0 +1,82 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: rustup toolchain install stable --profile minimal
+      - run: npm --prefix ui ci
+      - run: npm --prefix ui run build
+      - run: cargo +stable test --workspace --locked
+      - run: cargo +stable build --workspace --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PackCraft-Windows-x64
+          path: |
+            target/release/rpc-desktop.exe
+            target/release/ResourcePack-Conversion.exe
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build-test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: rustup toolchain install stable --profile minimal
+      - run: npm --prefix ui ci
+      - name: Build signed update assets
+        shell: pwsh
+        env:
+          PACKCRAFT_UPDATER_PUBLIC_KEY: ${{ vars.PACKCRAFT_UPDATER_PUBLIC_KEY }}
+          PACKCRAFT_GITEE_FEED: ${{ vars.PACKCRAFT_GITEE_FEED }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/package-release.ps1 -Tag $env:GITHUB_REF_NAME -Repository $env:GITHUB_REPOSITORY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PackCraft-release
+          path: target/release-assets/*
+          if-no-files-found: error
+
+  publish:
+    needs: release
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PackCraft-release
+          path: release-assets
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = Get-ChildItem -LiteralPath release-assets -File | ForEach-Object FullName
+          gh release create $env:GITHUB_REF_NAME @assets --repo $env:GITHUB_REPOSITORY --verify-tag --latest --generate-notes --title "PackCraft $env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
