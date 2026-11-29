@@ -12,6 +12,12 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $ProgressPreference = 'SilentlyContinue'
 
+$Token = "$Token".Trim()
+$Owner = "$Owner".Trim()
+$Repo = "$Repo".Trim()
+$Branch = "$Branch".Trim()
+$FeedUrl = "$FeedUrl".Trim()
+
 if ([string]::IsNullOrWhiteSpace($Token)) {
     Write-Host 'GITEE_TOKEN 未配置，跳过 Gitee 镜像。'
     exit 0
@@ -149,13 +155,12 @@ foreach ($attachment in $attachments) {
 $uploaded = @{}
 foreach ($asset in $assets) {
     $path = Join-Path $AssetsDir $asset.Name
-    $form = @{ access_token = $Token; file = Get-Item -LiteralPath $path }
-    try {
-        $response = Invoke-RestMethod -Method Post -Uri "$api/releases/$releaseId/attach_files" -Form $form
-    } catch {
-        throw "上传 $($asset.Name) 到 Gitee 失败：$(Hide-Token $_.Exception.Message)"
+    $response = curl.exe --silent --show-error --fail-with-body --connect-timeout 15 --max-time 900 -X POST -F "access_token=$Token" -F "file=@$path" "$api/releases/$releaseId/attach_files"
+    if ($LASTEXITCODE -ne 0) {
+        throw "上传 $($asset.Name) 到 Gitee 失败：$(Hide-Token ($response -join "`n"))"
     }
-    $url = $response.browser_download_url
+    $upload = $response | ConvertFrom-Json
+    $url = $upload.browser_download_url
     if ([string]::IsNullOrWhiteSpace($url)) {
         throw "Gitee 上传 $($asset.Name) 未返回 browser_download_url。"
     }
