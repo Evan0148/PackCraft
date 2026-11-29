@@ -40,7 +40,7 @@ if ($FeedUrl.TrimEnd('/') -cne $feed) {
 
 $assets = @(
     @{ Kind = 'portable'; Name = "PackCraft-$Tag-windows-x64-portable.zip" },
-    @{ Kind = 'nsis'; Name = "PackCraft-$Tag-windows-x64-setup.exe" }
+    @{ Kind = 'setup'; Name = "PackCraft-$Tag-windows-x64-setup.exe" }
 )
 foreach ($asset in $assets) {
     $path = Join-Path $AssetsDir $asset.Name
@@ -177,7 +177,7 @@ foreach ($asset in $assets) {
 }
 
 $platforms = [ordered]@{}
-foreach ($asset in $assets) {
+foreach ($asset in $assets | Where-Object { $_.Kind -eq 'portable' }) {
     $signature = (Get-Content -LiteralPath (Join-Path $AssetsDir "$($asset.Name).sig") -Raw).Trim()
     $platforms["windows-x86_64-$($asset.Kind)"] = [ordered]@{
         url = $uploaded[$asset.Name]

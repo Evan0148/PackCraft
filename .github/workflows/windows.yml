@@ -48,6 +48,22 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: rustup toolchain install stable --profile minimal
       - run: npm --prefix ui ci
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            Write-Host "未检测到 ISCC，正在安装 Inno Setup..."
+            choco install innosetup --no-progress -y
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup 6 安装失败，无法生成 Setup 安装包。" }
+          Write-Host "ISCC: $iscc"
       - name: Build signed update assets
         shell: pwsh
         env:
