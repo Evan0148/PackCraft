@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "rpc-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "rpc-core",
  "serde_json",
@@ -2804,7 +2804,7 @@ dependencies = [
 
 [[package]]
 name = "rpc-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "regex",
@@ -2821,7 +2821,7 @@ dependencies = [
 
 [[package]]
 name = "rpc-desktop"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
