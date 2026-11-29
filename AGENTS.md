@@ -20,3 +20,4 @@
 
 - 正式标签发布后，`mirror-gitee` job 将同一份签名资产同步到 Gitee；Gitee 令牌只进 GitHub Actions Secrets，不得写入仓库、日志或发行资产。
 - Gitee 清单固定为 `https://gitee.com/{owner}/{repo}/raw/{branch}/update/latest.json`，`PACKCRAFT_GITEE_FEED` 必须与之一致；镜像失败时不得宣布该版本已完整发布。
+- 更新清单和发行资产放在独立的更新仓库，不能放进 GitHub 自动镜像的代码仓库；代码镜像同步会覆盖 `update/latest.json`。
