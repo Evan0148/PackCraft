@@ -18,6 +18,7 @@ import {
 import { invoke, toJobFailure } from "../lib/bridge";
 import type { AppInfo, Settings } from "../lib/types";
 import { useApp } from "../store/app";
+import { UpdateControls } from "./UpdateControls";
 
 const THEME_OPTIONS: Array<{ value: Settings["theme"]; label: string }> = [
   { value: "", label: "跟随系统" },
@@ -221,6 +222,7 @@ export function SettingsPage() {
               <span className="num mono text-[12px] text-ink">{appInfo?.version ?? "—"}</span>
             </div>
           </div>
+          <UpdateControls />
           <div className="panel-flat flex items-center gap-2 px-3.5 py-2.5">
             <span className="flex-none text-[11.5px] text-muted">设置路径</span>
             <code className="mono min-w-0 flex-1 truncate text-[11.5px] text-ink" title={settingsPath}>
