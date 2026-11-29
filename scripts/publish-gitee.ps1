@@ -106,6 +106,9 @@ function Get-GiteeFileSha {
     try {
         $existing = Invoke-RestMethod -Method Get -Uri $uri
         if ($existing -is [array]) {
+            if ($existing.Count -eq 0) {
+                return $null
+            }
             throw "Gitee 路径是目录：$Path"
         }
         return $existing.sha
@@ -145,16 +148,21 @@ if ($null -eq $release) {
 $releaseId = $release.id
 
 $attachments = Get-GiteeList "/releases/$releaseId/attach_files"
-foreach ($attachment in $attachments) {
-    if ($assets.Name -contains $attachment.name) {
-        Invoke-GiteeJson -Method Delete -Path "/releases/$releaseId/attach_files/$($attachment.id)?access_token=$tokenQuery" -Body $null
-        Write-Host "已删除旧附件 $($attachment.name)。"
-    }
-}
 
 $uploaded = @{}
 foreach ($asset in $assets) {
     $path = Join-Path $AssetsDir $asset.Name
+    $size = (Get-Item -LiteralPath $path).Length
+    $sameName = @($attachments | Where-Object { $_.name -eq $asset.Name })
+    if ($sameName.Count -eq 1 -and $sameName[0].size -eq $size) {
+        $uploaded[$asset.Name] = $sameName[0].browser_download_url
+        Write-Host "已存在，跳过上传：$($asset.Name)"
+        continue
+    }
+    foreach ($old in $sameName) {
+        Invoke-GiteeJson -Method Delete -Path "/releases/$releaseId/attach_files/$($old.id)?access_token=$tokenQuery" -Body $null
+        Write-Host "已删除旧附件 $($old.name)。"
+    }
     $response = curl.exe --silent --show-error --fail-with-body --connect-timeout 15 --max-time 900 -X POST -F "access_token=$Token" -F "file=@$path" "$api/releases/$releaseId/attach_files"
     if ($LASTEXITCODE -ne 0) {
         throw "上传 $($asset.Name) 到 Gitee 失败：$(Hide-Token ($response -join "`n"))"
