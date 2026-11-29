@@ -2,6 +2,7 @@ mod payload;
 
 use std::time::Duration;
 
+use semver::Version;
 use serde::Serialize;
 use tauri::{AppHandle, State, Url, ipc::Channel, utils::config::BundleType};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -13,7 +14,7 @@ use crate::state::{ActivityConflict, AppState};
 pub struct UpdateSession(Mutex<Option<Offer>>);
 
 struct Offer {
-    update: Update,
+    updates: Vec<Update>,
     kind: InstallKind,
 }
 
@@ -99,6 +100,8 @@ pub async fn check_update(
         return Ok(CheckResult::Disabled);
     }
 
+    let mut candidates = Vec::new();
+    let mut current = false;
     let mut failure = UpdateError::NoFeed;
     for endpoint in config.endpoints {
         let updater = app
@@ -112,17 +115,32 @@ pub async fn check_update(
             .configure_client(|client| client.https_only(true))
             .build()?;
         match updater.check().await {
-            Ok(Some(update)) if trusted_download(&update.download_url) => {
-                let version = update.version.clone();
-                *pending = Some(Offer { update, kind });
-                return Ok(CheckResult::Available { version });
-            }
+            Ok(Some(update)) if trusted_download(&update.download_url) => candidates.push(update),
             Ok(Some(_)) => failure = payload::PayloadError::DownloadUrl.into(),
-            Ok(None) => return Ok(CheckResult::Current),
+            Ok(None) => current = true,
             Err(err) => failure = err.into(),
         }
     }
-    Err(failure)
+    let Some(best) = newest_version(candidates.iter().map(|update| update.version.as_str())) else {
+        return if current {
+            Ok(CheckResult::Current)
+        } else {
+            Err(failure)
+        };
+    };
+    let version = best.to_string();
+    let updates = candidates
+        .into_iter()
+        .filter(|update| update.version == version)
+        .collect();
+    *pending = Some(Offer { updates, kind });
+    Ok(CheckResult::Available { version })
+}
+
+fn newest_version<'a>(versions: impl Iterator<Item = &'a str>) -> Option<Version> {
+    versions
+        .filter_map(|version| Version::parse(version).ok())
+        .max()
 }
 
 fn trusted_download(url: &Url) -> bool {
@@ -144,27 +162,59 @@ pub async fn install_update(
     let pending = session.0.try_lock().map_err(|_| UpdateError::Busy)?;
     let offer = pending
         .as_ref()
-        .filter(|offer| offer.update.version == version)
+        .filter(|offer| offer.updates.iter().any(|update| update.version == version))
         .ok_or(UpdateError::StaleOffer)?;
-    let permit = jobs.begin_install()?;
-    let bytes = payload::download(&offer.update, &progress).await?;
-    let update = offer.update.clone();
+    let mut permit = Some(jobs.begin_install()?);
     let kind = offer.kind;
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), UpdateError> {
-        payload::report(&progress, payload::Progress::Installing);
-        match kind {
-            InstallKind::Nsis => update.install(bytes)?,
-            InstallKind::Portable => {
-                update.verify(&bytes)?;
-                let executable = std::env::current_exe().map_err(payload::PayloadError::from)?;
-                payload::replace_portable(&bytes, &executable)?;
+    let mut last_error = None;
+    for update in &offer.updates {
+        match payload::download(update, &progress).await {
+            Ok(bytes) => {
+                payload::report(&progress, payload::Progress::Installing);
+                let update = update.clone();
+                tauri::async_runtime::spawn_blocking(move || -> Result<(), UpdateError> {
+                    match kind {
+                        InstallKind::Nsis => update.install(bytes)?,
+                        InstallKind::Portable => {
+                            update.verify(&bytes)?;
+                            let executable =
+                                std::env::current_exe().map_err(payload::PayloadError::from)?;
+                            payload::replace_portable(&bytes, &executable)?;
+                        }
+                    }
+                    Ok(())
+                })
+                .await??;
+                // Do not admit a new write job while the restart is in the event queue.
+                if let Some(permit) = permit.take() {
+                    std::mem::forget(permit);
+                }
+                app.request_restart();
+                return Ok(());
             }
+            Err(err) => last_error = Some(err.into()),
         }
-        Ok(())
-    })
-    .await??;
-    // Do not admit a new write job while the restart is in the event queue.
-    std::mem::forget(permit);
-    app.request_restart();
-    Ok(())
+    }
+    Err(last_error.unwrap_or(UpdateError::NoFeed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newest_version_selects_the_highest_mirror() {
+        let selected = newest_version(["0.2.2", "0.3.0", "0.2.9"].into_iter())
+            .map(|version| version.to_string());
+
+        assert_eq!(selected.as_deref(), Some("0.3.0"));
+    }
+
+    #[test]
+    fn newest_version_ignores_unparseable_values() {
+        let selected = newest_version(["not-a-version", "0.2.2"].into_iter())
+            .map(|version| version.to_string());
+
+        assert_eq!(selected.as_deref(), Some("0.2.2"));
+    }
 }
