@@ -2,7 +2,7 @@
 
 把 **1.20.x 时代（Forge + OptiFine 生态）的 Minecraft Java 资源包**迁移到 1.21.10 / 26.x，也支持反向降级与任意受支持目标版本之间的转换；并附带一个从零合成 PVP 覆盖包（准星、附魔流光、鱼竿线、方块选框、HUD、单物品缩放）的图形工作台。
 
-这是原 C# / Avalonia 项目的 Rust 重写：转换逻辑、报告结构与校验语义与 C# 版一致，GUI 换成 Tauri 2 + React，全部页面在本地运行，不联网。
+这是原 C# / Avalonia 项目的 Rust 重写：转换逻辑、报告结构与校验语义与 C# 版一致，GUI 换成 Tauri 2 + React。资源包处理在本机完成；应用更新仅在用户操作时联网。
 
 - **目标版本**：1.6.1 – 26.4（按 pack_format 机制分 30 代）
 - **输入**：`.zip` / `.rar`（原生固实 RAR）/ 解包目录
@@ -57,9 +57,9 @@ ResourcePack-Conversion-Rust/
 
 ## 构建与运行
 
-Windows 单文件版：直接双击项目根目录的 `PackCraft.exe`。只需复制这一个文件；目标电脑需安装 Microsoft Edge WebView2 Runtime。
+Windows 单文件版：从 [GitHub Releases](https://github.com/Evan0148/PackCraft/releases) 下载 `PackCraft.exe` 后直接运行。自行编译则运行 `target/release/rpc-desktop.exe`。目标电脑需安装 Microsoft Edge WebView2 Runtime。
 
-前置：Rust 1.85+（edition 2024）、Node.js 20.19+ / 22.12+、Windows 10/11（WebView2 Runtime）。
+前置：当前稳定版 Rust、Node.js 22.12+、Windows 10/11（WebView2 Runtime）。
 
 ```bash
 # 1. 安装前端依赖并构建静态资源
@@ -93,6 +93,29 @@ cargo test -p rpc-core
 ```
 
 覆盖黄金基准语义回归、坑位单测、版本矩阵、贴图/音效诊断、RAR 输入等 7 个测试二进制、93 个用例，全绿。
+
+## 应用更新与发布
+
+Windows x64 正式构建在「设置 → 关于 → 检查更新」读取 GitHub Release 的 `latest.json`。发现更高的正式版本后，点击「下载并安装」即可验签、安装并重启。NSIS 安装版使用安装程序；便携版原地替换当前 EXE，保留文件名，旧 EXE 留在同目录的 `.packcraft-update-*` 下，可用于手动恢复。确认新版可用后可删除旧副本。旧版用户需先手动换用一次支持更新的正式构建。普通本地构建与分支 CI 产物不带发布公钥，不会联网检查。
+
+GitHub Actions 在分支推送和 PR 时构建前端、运行 `cargo test --workspace --locked`，并编译上传 Windows 桌面和 CLI 产物。只有推送与 `Cargo.toml` 中 `[workspace.package].version` 一致的正式标签（如 `v0.2.0`），且测试通过，才会打包并发布 GitHub Release。版本晋级规则见 [AGENTS.md](AGENTS.md)。
+
+首次发布前，维护者需要生成并备份 Tauri 更新签名密钥。请将密钥写到仓库外，例如在 PowerShell 中运行：
+
+```powershell
+npm exec --yes --package=@tauri-apps/cli@2.13.0 -- tauri signer generate -w "$HOME/packcraft-update.key"
+```
+
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中设置：
+
+| 类型 | 名称 | 内容 |
+|---|---|---|
+| Variable | `PACKCRAFT_UPDATER_PUBLIC_KEY` | `.key.pub` 文件内容 |
+| Secret | `TAURI_SIGNING_PRIVATE_KEY` | `.key` 文件内容；不要提交到仓库 |
+| Secret | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | 生成私钥时设置的密码（若有） |
+| Variable（可选） | `PACKCRAFT_GITEE_FEED` | 公开的 `https://gitee.com/...` 更新清单直链 |
+
+Gitee 是可选备用源：将正式发行版的便携 ZIP、NSIS 安装包和 `latest.json` 同步到 Gitee，把清单中两个 `url` 改为 Gitee 下载直链；保持 `version`、`signature` 和资产字节不变。GitHub 清单无法读取时会尝试构建时配置的 Gitee 清单。当前 CI 不会自动向 Gitee 上传。已发布客户端绑定其内置公钥，请用同一签名密钥发布后续版本。
 
 ---
 
