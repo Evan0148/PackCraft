@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
 import { Archive, FileSearch, FolderOpen, RefreshCw, X } from "lucide-react";
-import { basename, dirname } from "../lib/format";
+import { basename, dirname, normalizePath } from "../lib/format";
 import { Badge, Button, IconButton, Spinner } from "./ui";
 
 export function useDragActive(): boolean {
@@ -37,17 +38,42 @@ export function DropZone({
   analyzing?: boolean;
 }) {
   const dragging = useDragActive();
+  const reduce = Boolean(useReducedMotion());
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const element = contentRef.current;
+    if (!element) return;
+    const update = () => setContentHeight(element.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div
+    <motion.div
+      initial={false}
+      animate={reduce || contentHeight === null ? undefined : { height: contentHeight }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      style={{ overflow: "hidden", height: reduce || contentHeight === null ? "auto" : undefined }}
       className={clsx(
-        "relative overflow-hidden rounded-[20px] border border-dashed transition-all duration-300",
+        "relative rounded-[20px] border border-dashed transition-[border-color,background-color,box-shadow] duration-300",
         dragging
           ? "border-accent/70 bg-accent/[0.07] shadow-[0_0_0_4px_var(--accent-ring),0_24px_60px_-30px_var(--accent)]"
           : "border-line-strong bg-surface/50 hover:border-line-strong hover:bg-surface",
       )}
     >
       <div className="pixel-grid pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(70%_80%_at_50%_40%,#000_20%,transparent_85%)]" />
+
+      <div ref={contentRef}>
+        <motion.div
+          key={value ? "selected" : "empty"}
+          initial={reduce ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: reduce ? 0.12 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+        >
 
       {value ? (
         <div className="relative flex flex-wrap items-center gap-4 p-5">
@@ -59,10 +85,14 @@ export function DropZone({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <span className="truncate text-[15px] font-semibold text-ink">{basename(value)}</span>
-              <Badge tone="accent">已选择</Badge>
+              <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink" title={basename(value)}>
+                {basename(value)}
+              </span>
+              <Badge tone="accent" className="flex-none">
+                已选择
+              </Badge>
             </div>
-            <div className="mono mt-1 truncate text-[11px] text-faint">{dirname(value) || "资源包目录"}</div>
+            <div className="mono mt-1 truncate text-[11px] text-faint">{normalizePath(dirname(value)) || "资源包目录"}</div>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={onPick}>
@@ -104,6 +134,8 @@ export function DropZone({
           </div>
         </div>
       )}
-    </div>
+        </motion.div>
+      </div>
+    </motion.div>
   );
 }

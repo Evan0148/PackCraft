@@ -29,7 +29,7 @@ import {
   Switch,
 } from "../components/ui";
 import { invoke, listen, toJobFailure } from "../lib/bridge";
-import { dirname, isArchivePath, joinPath, stripExtension, uid } from "../lib/format";
+import { dirname, isArchivePath, joinPath, normalizePath, stripExtension, uid } from "../lib/format";
 import type { ConversionResult, JobProgressEvent, Settings, SkyTargetRuntime } from "../lib/types";
 import { SKY_MODE_LABEL, STAGE_LABEL } from "../lib/types";
 import { useApp } from "../store/app";
@@ -378,6 +378,7 @@ export function QueuePage() {
                 value={batchOutputDirectory}
                 placeholder="选择批量输出目录"
                 onChange={(event) => setBatchOutputDirectory(event.target.value)}
+                onBlur={() => setBatchOutputDirectory((prev) => normalizePath(prev))}
               />
               <Button variant="secondary" className="flex-none" onClick={() => void browseOutputDirectory()}>
                 <FolderOpen size={13} />

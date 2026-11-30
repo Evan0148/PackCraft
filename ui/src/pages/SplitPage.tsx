@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
 import { FolderOpen, PackageOpen, ScanSearch, Scissors } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
@@ -17,7 +18,7 @@ import {
   Switch,
 } from "../components/ui";
 import { invoke, listen, toJobFailure } from "../lib/bridge";
-import { dirname, formatBytes } from "../lib/format";
+import { dirname, formatBytes, normalizePath } from "../lib/format";
 import type {
   JobProgressEvent,
   SplitAnalysis,
@@ -55,6 +56,7 @@ export function SplitPage() {
   const [result, setResult] = useState<SplitResult | null>(null);
   const [error, setError] = useState("");
   const [citConfirmOpen, setCitConfirmOpen] = useState(false);
+  const reduce = Boolean(useReducedMotion());
 
   useEffect(() => {
     setTarget(settings.target || "1.21.11");
@@ -219,6 +221,7 @@ export function SplitPage() {
                     setSelected(new Set());
                     setResult(null);
                   }}
+                  onBlur={() => setInputPath((prev) => normalizePath(prev))}
                   placeholder="zip / rar / 解包目录"
                   className="mono text-[12px]"
                 />
@@ -236,6 +239,7 @@ export function SplitPage() {
                     <Input
                       value={outputDir}
                       onChange={(event) => setOutputDir(event.target.value)}
+                      onBlur={() => setOutputDir((prev) => normalizePath(prev))}
                       placeholder="选择输出目录"
                       className="mono text-[12px]"
                     />
@@ -273,10 +277,22 @@ export function SplitPage() {
               }
             />
             {analysis ? (
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                {analysis.groups.map((info) => (
-                  <div
+              <motion.div
+                initial={reduce ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-4 grid gap-2 sm:grid-cols-2"
+              >
+                {analysis.groups.map((info, index) => (
+                  <motion.div
                     key={info.group}
+                    initial={reduce ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: 0.18,
+                      ease: [0.22, 1, 0.36, 1],
+                      delay: reduce ? 0 : Math.min(index, 6) * 0.03,
+                    }}
                     className={clsx(
                       "rounded-xl border border-line bg-surface-2/20 px-3 py-2.5",
                       info.files === 0 && "opacity-40",
@@ -294,9 +310,9 @@ export function SplitPage() {
                         </span>
                       }
                     />
-                  </div>
+                  </motion.div>
                 ))}
-              </div>
+              </motion.div>
             ) : (
               <EmptyState
                 icon={<PackageOpen size={22} />}
@@ -361,8 +377,16 @@ export function SplitPage() {
             </div>
           </Panel>
 
-          {result && (
-            <Panel className="p-5">
+          <AnimatePresence>
+            {result && (
+              <motion.div
+                key="split-result"
+                initial={reduce ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: reduce ? 0.12 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <Panel className="p-5">
               <SectionHeader
                 eyebrow="RESULT"
                 title="输出覆盖包"
@@ -374,7 +398,7 @@ export function SplitPage() {
                     key={output.path}
                     type="button"
                     onClick={() => void invoke("reveal_path", { path: output.path })}
-                    className="flex items-center gap-3 rounded-xl border border-line bg-surface-2/25 px-3 py-2.5 text-left transition-colors hover:bg-surface-2/60"
+                    className="pressable flex items-center gap-3 rounded-xl border border-line bg-surface-2/25 px-3 py-2.5 text-left hover:bg-surface-2/60"
                   >
                     <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-accent/10 text-accent">
                       <Scissors size={14} />
@@ -394,8 +418,10 @@ export function SplitPage() {
                   {result.warnings.join("；")}
                 </div>
               )}
-            </Panel>
-          )}
+                </Panel>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 

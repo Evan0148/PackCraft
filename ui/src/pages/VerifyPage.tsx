@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import { VersionPicker } from "../components/VersionPicker";
 import {
   Badge,
   Button,
@@ -26,6 +27,7 @@ import {
   type BadgeTone,
 } from "../components/ui";
 import { invoke, toJobFailure } from "../lib/bridge";
+import { normalizePath } from "../lib/format";
 import type { CheckStatus, VerificationReport, VerifyCheck } from "../lib/types";
 import { useApp } from "../store/app";
 
@@ -46,14 +48,17 @@ function matches(check: VerifyCheck, filter: Filter): boolean {
 
 export function VerifyPage() {
   const settings = useApp((s) => s.settings);
+  const targets = useApp((s) => s.targets);
   const toast = useApp((s) => s.toast);
 
   const [inputPath, setInputPath] = useState("");
+  const [target, setTarget] = useState(settings.target || "1.21.10");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<VerificationReport | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set<string>());
+  const reduce = Boolean(useReducedMotion());
 
   const passCount = report?.checks.filter((check) => check.status === "Pass").length ?? 0;
   const warnCount = report?.checks.filter((check) => check.status === "Warning").length ?? 0;
@@ -79,8 +84,8 @@ export function VerifyPage() {
   };
 
   const run = async () => {
-    const target = inputPath.trim();
-    if (!target || busy) return;
+    const path = normalizePath(inputPath);
+    if (!path || busy) return;
     setBusy(true);
     setError("");
     setReport(null);
@@ -88,8 +93,8 @@ export function VerifyPage() {
     setExpanded(new Set<string>());
     try {
       const next = await invoke<VerificationReport>("verify", {
-        inputPath: target,
-        target: settings.target,
+        inputPath: path,
+        target,
         keepOptifineCit: settings.keepOptifineCit,
       });
       setReport(next);
@@ -128,6 +133,7 @@ export function VerifyPage() {
               className="mono min-w-[240px] flex-1"
               value={inputPath}
               onChange={(event) => setInputPath(event.target.value)}
+              onBlur={() => setInputPath((prev) => normalizePath(prev))}
               placeholder="选择或输入要校验的资源包路径"
               onKeyDown={(event) => {
                 if (event.key === "Enter") void run();
@@ -143,13 +149,13 @@ export function VerifyPage() {
             </Button>
           </div>
         </Field>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-[11.5px] text-faint">
-          <span>目标版本</span>
-          <span className="num rounded-md border border-line bg-surface-2 px-1.5 py-px text-[10.5px] font-semibold text-muted">
-            {settings.target}
-          </span>
-          <span>·</span>
-          <span>保留 optifine/cit：{settings.keepOptifineCit ? "是" : "否"}</span>
+        <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3">
+          <Field label="目标版本" className="w-[220px]">
+            <VersionPicker value={target} onChange={setTarget} targets={targets} />
+          </Field>
+          <div className="pb-2.5 text-[11.5px] text-faint">
+            保留 optifine/cit：{settings.keepOptifineCit ? "是" : "否"} · 默认值可在设置中修改
+          </div>
         </div>
       </Panel>
 
@@ -172,9 +178,15 @@ export function VerifyPage() {
               }`}
             />
             <div className="relative flex flex-wrap items-center gap-5">
-              <div className={`flex-none ${passed ? "text-ok" : "text-danger"}`}>
+              <motion.div
+                key={passed ? "pass" : "fail"}
+                initial={reduce ? false : { opacity: 0, scale: 0.86 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 320, damping: 22 }}
+                className={`flex-none ${passed ? "text-ok" : "text-danger"}`}
+              >
                 {passed ? <ShieldCheck size={54} strokeWidth={1.4} /> : <ShieldAlert size={54} strokeWidth={1.4} />}
-              </div>
+              </motion.div>
               <div className="min-w-0 flex-1">
                 <div className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
                   {passed ? "全部通过" : "存在失败项"}

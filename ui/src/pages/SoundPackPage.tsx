@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { FileAudio, FolderOpen, Music2, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { VersionPicker } from "../components/VersionPicker";
@@ -79,6 +80,7 @@ export function SoundPackPage() {
   const [result, setResult] = useState<string | null>(null);
   const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>(soundFfmpeg.getStatus());
   const inputRef = useRef<HTMLInputElement>(null);
+  const reduce = Boolean(useReducedMotion());
 
   useEffect(() => soundFfmpeg.onStatus(setFfmpegStatus), []);
 
@@ -313,13 +315,18 @@ export function SoundPackPage() {
               <span className="text-[11px] text-faint">多个文件可一次导入；转码在本地完成</span>
             </div>
 
-            {files.length > 0 && (
-              <div className="mt-4 flex flex-col gap-2">
-                {files.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface-2/25 px-3 py-2.5"
-                  >
+            <div className={`flex flex-col gap-2${files.length > 0 ? " mt-4" : ""}`}>
+              <AnimatePresence initial={false}>
+                  {files.map((item) => (
+                    <motion.div
+                      key={item.id}
+                      layout
+                      initial={reduce ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={reduce ? { opacity: 0 } : { opacity: 0, x: 8 }}
+                      transition={{ duration: reduce ? 0.12 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface-2/25 px-3 py-2.5"
+                    >
                     <FileAudio size={15} className="flex-none text-accent" />
                     <div className="min-w-[140px] flex-1">
                       <div className="truncate text-[12.5px] font-medium text-ink">{item.file.name}</div>
@@ -341,38 +348,46 @@ export function SoundPackPage() {
                       placeholder="声音事件，如 block.stone.break"
                       className="w-[260px] text-[12px]"
                     />
-                    <Badge
-                      tone={
-                        item.state === "ready"
-                          ? "success"
-                          : item.state === "error"
-                            ? "danger"
-                            : item.state === "converting"
-                              ? "accent"
-                              : "neutral"
-                      }
+                    <motion.span
+                      key={item.state}
+                      initial={reduce ? false : { opacity: 0, scale: 0.96 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="inline-flex"
                     >
-                      {item.state === "ready"
-                        ? "OGG"
-                        : item.state === "error"
-                          ? "失败"
-                          : item.state === "converting"
-                            ? "转码"
-                            : "待处理"}
-                    </Badge>
+                      <Badge
+                        tone={
+                          item.state === "ready"
+                            ? "success"
+                            : item.state === "error"
+                              ? "danger"
+                              : item.state === "converting"
+                                ? "accent"
+                                : "neutral"
+                        }
+                      >
+                        {item.state === "ready"
+                          ? "OGG"
+                          : item.state === "error"
+                            ? "失败"
+                            : item.state === "converting"
+                              ? "转码"
+                              : "待处理"}
+                      </Badge>
+                    </motion.span>
                     <button
                       type="button"
                       onClick={() => remove(item.id)}
                       disabled={busy}
-                      className="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-faint transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+                      className="pressable flex h-7 w-7 flex-none items-center justify-center rounded-lg text-faint hover:bg-danger/10 hover:text-danger disabled:opacity-40"
                       aria-label="移除"
                     >
                       <Trash2 size={14} />
                     </button>
-                  </div>
+                  </motion.div>
                 ))}
-              </div>
-            )}
+              </AnimatePresence>
+            </div>
 
             {files.length === 0 && (
               <EmptyState

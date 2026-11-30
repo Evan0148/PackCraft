@@ -76,7 +76,7 @@ export function Badge({
   return (
     <span
       className={clsx(
-        "inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] font-medium leading-none",
+        "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-medium leading-none",
         BADGE_TONES[tone],
         className,
       )}

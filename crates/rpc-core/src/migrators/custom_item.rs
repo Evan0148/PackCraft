@@ -19,6 +19,14 @@ pub struct CatalogItem {
     pub model: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ResolvedPreviewTexture {
+    pub texture_png: Vec<u8>,
+    pub side_png: Option<Vec<u8>>,
+    pub is_block: bool,
+    pub is_handheld: bool,
+}
+
 struct CatalogData {
     versions: HashMap<String, String>,
     profiles: HashMap<String, Vec<CatalogItem>>,
@@ -869,5 +877,210 @@ fn split_ref(reference: &str) -> (String, String) {
             reference[idx + 1..].to_string(),
         ),
         _ => ("minecraft".to_string(), reference.to_string()),
+    }
+}
+
+fn crop_first_frame_if_strip(raw: Vec<u8>) -> Vec<u8> {
+    if let Some((img, _, _)) = RgbaImage::try_decode(&raw)
+        && img.width > 0
+        && img.height > img.width
+        && img.height % img.width == 0
+    {
+        return img.crop(0, 0, img.width, img.width).to_png_bytes(false);
+    }
+    raw
+}
+
+fn load_preview_png(ws: &PackWorkspace<'_>, format: i32, tex_ref: &str) -> Option<Vec<u8>> {
+    let (ns, name) = split_ref(tex_ref);
+    let clean = name.trim_start_matches('/');
+    if let (Some(bytes), _) = load_texture_bytes(ws, format, &ns, clean) {
+        return Some(crop_first_frame_if_strip(bytes));
+    }
+    if ns == "minecraft"
+        && let Some(bytes) = PackAssetCatalog::try_read_bundle_bytes(&format!("via-items/textures/{clean}.png"))
+    {
+        return Some(crop_first_frame_if_strip(bytes.to_vec()));
+    }
+    None
+}
+
+fn resolve_tex_var<'a>(textures: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    let mut cur = textures.get(key)?.as_str()?;
+    for _ in 0..8 {
+        if let Some(var_name) = cur.strip_prefix('#') {
+            cur = textures.get(var_name)?.as_str()?;
+        } else {
+            return Some(cur);
+        }
+    }
+    None
+}
+
+/// Resolves a vanilla reference PNG for item preview in StudioPage.
+pub fn resolve_preview_texture(
+    target: &TargetProfile,
+    item_id: &str,
+    model_hint: &str,
+) -> Option<ResolvedPreviewTexture> {
+    let short_id = item_id
+        .trim()
+        .strip_prefix("minecraft:")
+        .unwrap_or_else(|| item_id.trim().split(':').next_back().unwrap_or(""));
+    let hint_clean = model_hint
+        .trim()
+        .strip_prefix("minecraft:")
+        .unwrap_or(model_hint.trim());
+    let slug = hint_clean.strip_prefix("item/").unwrap_or(if hint_clean.is_empty() {
+        short_id
+    } else {
+        hint_clean
+    });
+    if slug.is_empty() && short_id.is_empty() {
+        return None;
+    }
+
+    let ws = PackWorkspace::new(None, None, None, None, None, false);
+    let model_name = if hint_clean.starts_with("item/") || hint_clean.starts_with("block/") {
+        hint_clean.to_string()
+    } else {
+        format!("item/{slug}")
+    };
+
+    let mut is_handheld = slug.ends_with("_sword")
+        || slug.ends_with("_axe")
+        || slug.ends_with("_pickaxe")
+        || slug.ends_with("_shovel")
+        || slug.ends_with("_hoe")
+        || slug.contains("fishing_rod")
+        || slug == "mace"
+        || slug == "trident"
+        || slug == "blaze_rod"
+        || slug == "stick";
+    let mut is_block = false;
+    let mut merged_textures = Map::new();
+
+    if let Some(root_model) = load_model_node(&ws, target, "minecraft", &model_name) {
+        let mut chain: Vec<Value> = Vec::new();
+        let mut cur = Some(root_model);
+        let mut seen = HashSet::new();
+        while let Some(node) = cur {
+            if let Some(parent) = node.get("parent").and_then(|v| v.as_str()) {
+                if parent.contains("handheld") {
+                    is_handheld = true;
+                }
+                if parent.starts_with("block/") || parent.starts_with("minecraft:block/") {
+                    is_block = true;
+                }
+                let next = if seen.len() < 16 && seen.insert(parent.to_string()) {
+                    let (pns, pname) = split_ref(parent);
+                    load_model_node(&ws, target, &pns, &pname)
+                } else {
+                    None
+                };
+                chain.push(node);
+                cur = next;
+            } else {
+                chain.push(node);
+                cur = None;
+            }
+        }
+        for node in chain.into_iter().rev() {
+            if let Some(tex) = node.get("textures").and_then(|v| v.as_object()) {
+                for (k, v) in tex {
+                    merged_textures.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+
+    let candidate_keys = if is_block {
+        ["top", "up", "all", "end", "side", "front", "north", "particle", "layer0"]
+    } else {
+        ["layer0", "texture", "all", "top", "front", "side", "particle", "layer1", ""]
+    };
+
+    let mut primary_png: Option<Vec<u8>> = None;
+    for key in candidate_keys {
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(tex_ref) = resolve_tex_var(&merged_textures, key)
+            && let Some(bytes) = load_preview_png(&ws, target.pack_format, tex_ref)
+        {
+            if tex_ref.contains("block/") {
+                is_block = true;
+            }
+            primary_png = Some(bytes);
+            break;
+        }
+    }
+
+    if primary_png.is_none() {
+        for cand in [
+            format!("item/{slug}"),
+            format!("item/{short_id}"),
+            format!("block/{slug}"),
+            format!("block/{short_id}"),
+        ] {
+            if let Some(bytes) = load_preview_png(&ws, target.pack_format, &cand) {
+                if cand.starts_with("block/") {
+                    is_block = true;
+                }
+                primary_png = Some(bytes);
+                break;
+            }
+        }
+    }
+
+    let texture_png = primary_png?;
+    let mut side_png = None;
+    if is_block {
+        for side_key in ["side", "north", "front", "all", "particle"] {
+            if let Some(tex_ref) = resolve_tex_var(&merged_textures, side_key)
+                && let Some(bytes) = load_preview_png(&ws, target.pack_format, tex_ref)
+            {
+                side_png = Some(bytes);
+                break;
+            }
+        }
+    }
+
+    Some(ResolvedPreviewTexture {
+        texture_png,
+        side_png,
+        is_block,
+        is_handheld,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::target_profile::TargetProfiles;
+
+    #[test]
+    fn resolve_preview_texture_handles_items_blocks_and_via_assets() {
+        let target = TargetProfiles::get("1.21.10").unwrap();
+        let sword = resolve_preview_texture(target, "minecraft:diamond_sword", "item/diamond_sword")
+            .expect("diamond_sword texture");
+        assert!(!sword.is_block);
+        assert!(sword.is_handheld);
+        assert!(sword.texture_png.starts_with(b"\x89PNG"));
+
+        let planks = resolve_preview_texture(target, "minecraft:oak_planks", "item/oak_planks")
+            .expect("oak_planks block texture");
+        assert!(planks.is_block);
+        assert!(planks.texture_png.starts_with(b"\x89PNG"));
+
+        let compass = resolve_preview_texture(target, "minecraft:compass", "item/compass")
+            .expect("compass texture");
+        assert!(!compass.is_block);
+        assert!(compass.texture_png.starts_with(b"\x89PNG"));
+
+        let mace = resolve_preview_texture(target, "minecraft:mace", "item/mace")
+            .expect("mace texture via-items");
+        assert!(mace.is_handheld);
+        assert!(mace.texture_png.starts_with(b"\x89PNG"));
     }
 }

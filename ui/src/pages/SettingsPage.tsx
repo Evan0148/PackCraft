@@ -16,6 +16,7 @@ import {
   Switch,
 } from "../components/ui";
 import { invoke, toJobFailure } from "../lib/bridge";
+import { normalizePath } from "../lib/format";
 import type { AppInfo, Settings } from "../lib/types";
 import { useApp } from "../store/app";
 import { UpdateControls } from "./UpdateControls";
@@ -164,6 +165,7 @@ export function SettingsPage() {
                 className="mono min-w-[240px] flex-1"
                 value={settings.defaultOutputDirectory}
                 onChange={(event) => patchSettings({ defaultOutputDirectory: event.target.value })}
+                onBlur={() => patchSettings({ defaultOutputDirectory: normalizePath(settings.defaultOutputDirectory) })}
                 placeholder="留空则输出到源包同目录"
               />
               <Button onClick={() => void browse()} className="flex-none">

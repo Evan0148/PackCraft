@@ -104,6 +104,24 @@ pub fn search_items(target: String, query: String, limit: usize) -> Result<Vec<c
     Ok(custom_item::search_items(profile, &query, limit.clamp(1, 200)))
 }
 
+#[tauri::command]
+pub fn get_preview_item_texture(
+    target: String,
+    item_id: String,
+    model: Option<String>,
+) -> Result<Option<PreviewItemTextureDto>, JobError> {
+    let profile = TargetProfiles::get(&target).map_err(job_error)?;
+    Ok(
+        custom_item::resolve_preview_texture(profile, &item_id, model.as_deref().unwrap_or(""))
+            .map(|resolved| PreviewItemTextureDto {
+                texture: data_url(resolved.texture_png),
+                side_texture: resolved.side_png.map(data_url),
+                is_block: resolved.is_block,
+                is_handheld: resolved.is_handheld,
+            }),
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Analyze / convert / verify / overlay
 // ---------------------------------------------------------------------------

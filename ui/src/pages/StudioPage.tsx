@@ -52,6 +52,9 @@ import type {
 } from "../lib/types";
 import { useApp } from "../store/app";
 import { CrosshairCanvas, type PaintMode } from "./studio/CrosshairCanvas";
+import { StudioPreview } from "./studio/preview/StudioPreview";
+import { FeaturePreview } from "./studio/preview/FeaturePreview";
+import type { StudioPreviewState } from "./studio/preview/types";
 import {
   CROSSHAIR_STYLE_OPTIONS,
   EASE,
@@ -367,6 +370,40 @@ export function StudioPage() {
 
   const hudAny = Object.values(hud).some(Boolean);
 
+  const previewState: StudioPreviewState = {
+    crosshair: {
+      enabled: enableCrosshair,
+      rainbow: rainbowCrosshair,
+      hideAttackIndicator: hideAttackIndicator,
+      pixels,
+    },
+    glint: { enabled: enableGlint, rainbow: rainbowGlint, color: glintColor },
+    fishing: {
+      enabled: enableFishing,
+      rainbow: fishingRainbow,
+      color: fishingColor,
+      width: fishingWidth,
+    },
+    outline: {
+      enabled: enableOutline,
+      rainbow: outlineRainbow,
+      color: outlineColor,
+      width: outlineWidth,
+    },
+    hud,
+    hudNameBg,
+    item: {
+      item: selectedItem,
+      guiScale,
+      handScale,
+      outline: itemOutlineEnabled,
+      outlineColor: itemOutlineHex,
+      outlineRainbow: itemOutlineRainbow,
+      rename: itemRename,
+    },
+    cover: { icon: iconPreview, description, target },
+  };
+
   const handleBuild = async () => {
     const options: OverlayPackOptions = {
       output_path: outputPath,
@@ -445,6 +482,10 @@ export function StudioPage() {
         }
       />
 
+      <Reveal index={0}>
+        <StudioPreview state={previewState} />
+      </Reveal>
+
       <div className="grid grid-cols-1 gap-5 @min-[880px]:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           <Reveal index={0}>
@@ -454,6 +495,7 @@ export function StudioPage() {
                 title="准星工坊"
                 description="15×15 像素画布，实时预览，支持内置预设与参数生成。"
               />
+              <FeaturePreview state={previewState} tab="crosshair" title="准星效果" detail="绘制像素、预设、颜色与攻击指示器会同步显示。" />
               <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
                 <Switch checked={enableCrosshair} onChange={setEnableCrosshair} label="启用自定义准星" />
                 <Switch checked={rainbowCrosshair} onChange={setRainbowCrosshair} label="动态彩虹" />
@@ -493,7 +535,7 @@ export function StudioPage() {
                           title={preset.name}
                           onClick={() => void loadPreset(preset.id)}
                           className={clsx(
-                            "flex items-center justify-center rounded-lg border p-1 transition-colors",
+                            "pressable flex items-center justify-center rounded-lg border p-1",
                             selectedPreset === preset.id
                               ? "border-accent/60 bg-accent/10"
                               : "border-line bg-surface-2 hover:border-line-strong",
@@ -537,6 +579,7 @@ export function StudioPage() {
                 title="附魔光效与线条"
                 description="自定义附魔流光、鱼竿线与方块选框的配色和线宽。"
               />
+              <FeaturePreview state={previewState} tab="glint" title="附魔流光" detail="同时查看流光颜色、鱼竿线和方块选框。" />
               <div className="mt-4 flex flex-col gap-2.5">
                 <LineRow
                   label="附魔光效"
@@ -580,6 +623,7 @@ export function StudioPage() {
                 title="7 项内置 PVP HUD"
                 description="点选需要注入的 HUD 模块，生成时一并写入覆盖包。"
               />
+              <FeaturePreview state={previewState} tab="hud" title="PVP HUD" detail={`${Object.values(hud).filter(Boolean).length} / 7 项已启用，昵称底色也会应用到预览。`} />
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {HUD_TILES.map((tile) => {
                   const Icon = tile.icon;
@@ -590,7 +634,7 @@ export function StudioPage() {
                       type="button"
                       onClick={() => toggleHud(tile.key)}
                       className={clsx(
-                        "relative flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all",
+                        "pressable relative flex flex-col items-start gap-2 rounded-xl border p-3 text-left",
                         active ? "border-accent/60 bg-accent/10" : "border-line bg-surface-2/40 hover:border-line-strong",
                       )}
                     >
@@ -638,10 +682,11 @@ export function StudioPage() {
           </Reveal>
         </div>
 
-        <div className="scroll-area flex min-w-0 flex-col gap-5 xl:sticky xl:top-0 xl:max-h-[calc(100vh-96px)] xl:self-start xl:overflow-y-auto xl:pr-1">
+        <div className="flex min-w-0 flex-col gap-5">
           <Reveal index={3}>
               <Panel className="p-5">
                 <SectionHeader eyebrow="OUTPUT" title="输出与封面" description="设置生成路径、包简介与封面图标。" />
+                <FeaturePreview state={previewState} tab="cover" title="资源包封面" detail={`目标版本 ${target} · 包简介和图标实时同步。`} />
                 <div className="mt-4 flex flex-col gap-3">
                   <Field label="输出路径" hint=".zip">
                     <div className="flex gap-2">
@@ -760,6 +805,7 @@ export function StudioPage() {
                 title="单物品缩放 / 描边 / 改名"
                 description="为单个物品添加独立规则。"
               />
+              <FeaturePreview state={previewState} tab="item" title="单物品外观" detail="物品图标、GUI / 手持缩放、描边和自定义名称会同步显示。" />
               <div className="mt-4 flex flex-col gap-3">
                 <Field label="搜索物品" hint="中英文 / ID">
                   <div className="relative">
@@ -872,6 +918,23 @@ export function StudioPage() {
                 title="跨协议 / 部署"
                 description="协议补全、下界合金合成与客户端部署。"
               />
+              <div className="mt-4 rounded-xl border border-line bg-surface-2/30 p-3" aria-live="polite">
+                <div className="text-[12px] font-medium text-ink">兼容与部署配置</div>
+                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted">
+                  {[
+                    viaItems && "ViaItems",
+                    viaSounds && "ViaSounds",
+                    autoNetherite && "自动合成下界合金",
+                    autoNetheriteSword && "下界合金剑",
+                    fixModelIntegrity && "模型完整性修复",
+                    `天空：${SKY_OPTIONS.find((option) => option.value === skyRuntime)?.label ?? skyRuntime}`,
+                  ].filter((label): label is string => typeof label === "string").map((label) => <span key={label} className="rounded-md bg-surface-3 px-2 py-1">{label}</span>)}
+                  {!viaItems && !viaSounds && !autoNetherite && !autoNetheriteSword && !fixModelIntegrity && (
+                    <span>未启用额外兼容选项</span>
+                  )}
+                </div>
+                <div className="mt-2 break-all text-[10px] text-faint">{clientDir.trim() || "尚未选择客户端目录"}</div>
+              </div>
               <div className="mt-4 flex flex-col gap-3">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Switch checked={viaItems} onChange={setViaItems} label="ViaItems 高版物品模型补全" />

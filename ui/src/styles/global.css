@@ -277,8 +277,8 @@ html[data-theme="light"] .app-bg::after {
   position: absolute;
   inset: 0 14% auto 14%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 35%, transparent), transparent);
-  opacity: 0.6;
+  background: linear-gradient(90deg, transparent, var(--line-strong), transparent);
+  opacity: 0.7;
 }
 
 .pixel-grid {
@@ -422,6 +422,13 @@ select.input option {
 .btn-icon:hover:not(:disabled) {
   color: var(--ink);
   background: var(--surface-2);
+}
+
+.pressable {
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease;
+}
+.pressable:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 /* range */
@@ -610,6 +617,54 @@ input[type="range"].slider:hover::-webkit-slider-thumb {
   animation: float-slow 7s ease-in-out infinite;
 }
 
+.preview-glint {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.preview-glint::after {
+  content: "";
+  position: absolute;
+  inset: -60%;
+  background: linear-gradient(
+    115deg,
+    transparent 38%,
+    color-mix(in srgb, var(--glint-color, #ffffff) 85%, transparent) 50%,
+    transparent 62%
+  );
+  animation: preview-glint 1.8s ease-in-out infinite;
+}
+@keyframes preview-glint {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+.preview-rainbow {
+  animation: preview-hue 3s linear infinite;
+}
+@keyframes preview-hue {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+.preview-bob {
+  animation: preview-bob 2.2s ease-in-out infinite;
+}
+@keyframes preview-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(4px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -617,5 +672,10 @@ input[type="range"].slider:hover::-webkit-slider-thumb {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+  .preview-glint::after,
+  .preview-rainbow,
+  .preview-bob {
+    animation: none !important;
   }
 }

@@ -73,7 +73,7 @@ export function Sidebar({
               className={clsx(
                 "group relative flex h-[46px] flex-none items-center gap-3 rounded-xl px-3 text-left transition-colors",
                 active ? "text-ink" : "text-muted hover:bg-surface/70 hover:text-ink",
-                collapsed && "justify-center px-0",
+                collapsed && "justify-center gap-0 px-0",
               )}
             >
               {active && (
@@ -87,23 +87,31 @@ export function Sidebar({
                 </>
               )}
               <Icon size={17} className={clsx("relative z-10 flex-none", active && "text-accent")} />
-              {!collapsed && (
-                <>
-                  <span className="relative z-10 min-w-0">
-                    <span className="block truncate text-[13px] font-medium leading-tight">{item.label}</span>
-                    <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-faint">{item.hint}</span>
+              <span
+                aria-hidden={collapsed}
+                className={clsx(
+                  "relative z-10 min-w-0 overflow-hidden transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  collapsed ? "max-w-0 -translate-x-1 opacity-0" : "max-w-full translate-x-0 opacity-100 delay-[60ms]",
+                )}
+              >
+                <span className="block truncate text-[13px] font-medium leading-tight">{item.label}</span>
+                <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-faint">{item.hint}</span>
+              </span>
+              <span
+                aria-hidden={collapsed}
+                className={clsx(
+                  "relative z-10 ml-auto flex items-center gap-1 overflow-hidden transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  collapsed ? "max-w-0 opacity-0" : "max-w-full opacity-100 delay-[60ms]",
+                )}
+              >
+                {item.key === "queue" && queueCount > 0 ? (
+                  <span className="rounded-full border border-accent/30 bg-accent/10 px-1.5 py-px text-[10px] font-semibold text-accent">
+                    {queueCount}
                   </span>
-                  <span className="relative z-10 ml-auto flex items-center gap-1">
-                    {item.key === "queue" && queueCount > 0 ? (
-                      <span className="rounded-full border border-accent/30 bg-accent/10 px-1.5 py-px text-[10px] font-semibold text-accent">
-                        {queueCount}
-                      </span>
-                    ) : (
-                      <Kbd>{item.shortcut}</Kbd>
-                    )}
-                  </span>
-                </>
-              )}
+                ) : (
+                  <Kbd>{item.shortcut}</Kbd>
+                )}
+              </span>
               {collapsed && item.key === "queue" && queueCount > 0 && (
                 <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-accent" />
               )}

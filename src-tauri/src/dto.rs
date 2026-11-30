@@ -65,6 +65,15 @@ pub struct PresetInfo {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PreviewItemTextureDto {
+    pub texture: String,
+    pub side_texture: Option<String>,
+    pub is_block: bool,
+    pub is_handheld: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub version: String,
     pub settings_path: String,

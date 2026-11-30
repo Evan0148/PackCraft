@@ -16,10 +16,31 @@ export function stripExtension(name: string): string {
   return dot > 0 ? base.slice(0, dot) : base;
 }
 
+export function normalizePath(input: string): string {
+  const value = input.trim();
+  if (!value) return value;
+  const unc = value.startsWith("\\\\") || value.startsWith("//");
+  let result = "";
+  let index = 0;
+  while (index < value.length) {
+    const char = value[index];
+    if (char === "\\" || char === "/") {
+      const start = index;
+      while (index < value.length && (value[index] === "\\" || value[index] === "/")) index += 1;
+      result += unc && start === 0 ? value.slice(0, 2) : char;
+      continue;
+    }
+    result += char;
+    index += 1;
+  }
+  return result;
+}
+
 export function joinPath(dir: string, name: string): string {
   if (!dir) return name;
-  const sep = dir.includes("\\") ? "\\" : "/";
-  return dir.replace(/[\\/]+$/, "") + sep + name;
+  const cleanDir = normalizePath(dir);
+  const sep = cleanDir.includes("\\") ? "\\" : "/";
+  return cleanDir.replace(/[\\/]+$/, "") + sep + name;
 }
 
 export function formatBytes(bytes: number): string {

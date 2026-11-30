@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { invoke } from "../lib/bridge";
 import type { ConversionResult, PresetInfo, Settings, TargetInfo } from "../lib/types";
 import { defaultSettings } from "../lib/types";
+import { normalizePath } from "../lib/format";
 
 export type ToastTone = "success" | "error" | "info";
 
@@ -64,18 +65,20 @@ export const useApp = create<AppStore>((set, get) => ({
         invoke<Settings>("load_settings"),
       ]);
       const resolvedTheme = applyThemeToDom(settings.theme);
-      set({ targets, presets, settings, resolvedTheme, ready: true });
+      const normalizedSettings = { ...settings, defaultOutputDirectory: normalizePath(settings.defaultOutputDirectory) };
+      set({ targets, presets, settings: normalizedSettings, resolvedTheme, ready: true });
     } catch (err) {
       set({ ready: true });
       get().toast("error", "初始化失败", err instanceof Error ? err.message : String(err));
     }
   },
 
-  patchSettings: (patch) => set({ settings: { ...get().settings, ...patch } }),
+  patchSettings: (patch) => set({ settings: { ...get().settings, ...patch, ...(patch.defaultOutputDirectory !== undefined ? { defaultOutputDirectory: normalizePath(patch.defaultOutputDirectory) } : {}) } }),
 
   persistSettings: async () => {
     try {
-      await invoke("save_settings", { settings: get().settings });
+      const settings = get().settings;
+      await invoke("save_settings", { settings: { ...settings, defaultOutputDirectory: normalizePath(settings.defaultOutputDirectory) } });
     } catch (err) {
       get().toast("error", "设置保存失败", err instanceof Error ? err.message : String(err));
     }

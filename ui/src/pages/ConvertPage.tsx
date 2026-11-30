@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
 import {
   AlertTriangle,
@@ -45,7 +45,7 @@ import {
   Switch,
 } from "../components/ui";
 import { invoke, listen, toJobFailure } from "../lib/bridge";
-import { basename, dirname, joinPath, normalizeHex, stripExtension, uid } from "../lib/format";
+import { basename, dirname, joinPath, normalizeHex, normalizePath, stripExtension, uid } from "../lib/format";
 import { navigate } from "../lib/nav";
 import {
   STAGE_LABEL,
@@ -59,6 +59,7 @@ import {
   type SkyTargetRuntime,
 } from "../lib/types";
 import { useApp } from "../store/app";
+import { describePlan } from "./convert/plan";
 
 const SKY_OPTIONS: SkyTargetRuntime[] = ["Preserve", "Auto", "Optifine", "FabricSkyBoxes", "Nuit"];
 
@@ -107,6 +108,7 @@ export function ConvertPage() {
   const [progress, setProgress] = useState<JobProgressEvent | null>(null);
   const [result, setResult] = useState<ConversionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const reduce = Boolean(useReducedMotion());
 
   const jobRef = useRef<string | null>(null);
   const lastSuggested = useRef("");
@@ -208,6 +210,20 @@ export function ConvertPage() {
   };
 
   const canRun = Boolean(inputPath) && Boolean(target) && (dryRun || Boolean(outputPath)) && !busy;
+
+  const planItems = describePlan(analysis, {
+    target,
+    targetInfo: targets.find((item) => item.version === target),
+    keepCit,
+    dryRun,
+    skyMode,
+    fixIntegrity,
+    netherite,
+    netheriteSword,
+    viaItems,
+    viaSounds,
+    fontSize,
+  });
 
   const run = async () => {
     if (!canRun) return;
@@ -415,6 +431,7 @@ export function ConvertPage() {
                   setInputPath(event.target.value);
                   setAnalysis(null);
                 }}
+                onBlur={() => setInputPath((prev) => normalizePath(prev))}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") void analyzePath(inputPath);
                 }}
@@ -580,6 +597,7 @@ export function ConvertPage() {
                     placeholder="输出 zip 路径"
                     className="mono text-[12px]"
                     onChange={(event) => setOutputPath(event.target.value)}
+                    onBlur={() => setOutputPath((prev) => normalizePath(prev))}
                   />
                   <Button variant="secondary" onClick={() => void browseOutput()} disabled={dryRun}>
                     <FolderOpen size={14} />
@@ -703,18 +721,13 @@ export function ConvertPage() {
                 <ShieldCheck size={13} className="text-accent" />
                 这次会做什么
               </div>
-              <span className="text-[11px] text-faint">同一输入与参数下，GUI 与 CLI 产出的 zip 字节一致</span>
+              <span className="text-[11px] text-faint">
+                {analysis ? `按包体生成 · ${planItems.length} 项` : "同一输入与参数下，GUI 与 CLI 产出的 zip 字节一致"}
+              </span>
             </div>
             <ul className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-              {[
-                "重写 pack.mcmeta 为 min/max_format，保留 § 描述",
-                "CIT / overrides → 1.21.4+ items 条件树",
-                "着色器对齐官方基线，无法等价则显式降级",
-                "字体 reference、旧版贴图与图集按代升级",
-                "输出条目排序固定、时间戳固定，可复现",
-                "降级项写入报告，绝不静默丢弃",
-              ].map((line) => (
-                <li key={line} className="flex gap-2 text-[11.5px] leading-relaxed text-muted">
+              {planItems.map((line, index) => (
+                <li key={`${index}-${line}`} className="flex gap-2 text-[11.5px] leading-relaxed text-muted">
                   <span className="mt-[7px] h-1 w-1 flex-none rounded-full bg-accent/70" />
                   {line}
                 </li>
@@ -738,7 +751,14 @@ export function ConvertPage() {
             <div className="flex flex-col items-center gap-3 px-5 pb-2 pt-6">
               <ProgressRing value={percent} size={126} stroke={9} indeterminate={busy && progress?.percent == null}>
                 {result ? (
-                  <CheckCircle2 size={30} className="text-accent" />
+                  <motion.span
+                    initial={reduce ? false : { opacity: 0, scale: 0.86 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={reduce ? { duration: 0.12 } : { type: "spring", stiffness: 320, damping: 22 }}
+                    className="inline-flex"
+                  >
+                    <CheckCircle2 size={30} className="text-accent" />
+                  </motion.span>
                 ) : error ? (
                   <X size={28} className="text-danger" />
                 ) : busy ? (

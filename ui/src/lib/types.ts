@@ -251,6 +251,13 @@ export interface CatalogItem {
   model: string;
 }
 
+export interface PreviewItemTexture {
+  texture: string;
+  sideTexture: string | null;
+  isBlock: boolean;
+  isHandheld: boolean;
+}
+
 export interface ClientAudioDeployResult {
   deployed: boolean;
   summary: string;

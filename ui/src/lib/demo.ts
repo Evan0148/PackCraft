@@ -449,6 +449,8 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
       );
       return filtered.slice(0, Number(a.limit ?? 35)) as unknown as T;
     }
+    case "get_preview_item_texture":
+      return null as unknown as T;
     case "analyze":
       return {
         analysis: demoAnalysis(),

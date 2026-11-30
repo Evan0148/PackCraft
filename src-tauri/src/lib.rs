@@ -22,6 +22,7 @@ pub fn run() {
             commands::list_targets,
             commands::list_crosshair_presets,
             commands::search_items,
+            commands::get_preview_item_texture,
             commands::analyze,
             commands::convert,
             commands::split_analyze,
