@@ -8,6 +8,17 @@ export interface ChangelogEntry {
 // 发布新版本时在数组顶部添加一条，version 必须与 workspace 版本一致。
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.1",
+    date: "2026-12-05",
+    title: "自动更新与分离音效",
+    changes: [
+      "自动更新在 Program Files 等受保护目录下会请求 UAC 管理员授权，授权后替换 EXE 并重启。",
+      "取消授权时保留当前版本并显示明确提示；可写目录继续使用无提权的快速更新。",
+      "新增更新包 SHA-256 校验和管理员更新进程的受限目标校验。",
+      "分离覆盖包新增音效分组，可单独导出 sounds.json 与声音文件。",
+    ],
+  },
+  {
     version: "0.6.0",
     date: "2026-12-05",
     title: "更新日志、1.21.11 修复与客户端部署",
