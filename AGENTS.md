@@ -9,6 +9,7 @@
 - 应用采用语义化版本 `MAJOR.MINOR.PATCH`。唯一版本源是根目录 `Cargo.toml` 的 `[workspace.package].version`；Rust 各 crate 和桌面应用继承此版本。`ui/package.json` 是私有前端构建包，不决定应用版本。
 - `PATCH`：兼容的缺陷修复、文案调整与性能改进。`MINOR`：兼容的新功能，例如应用内更新、扩展转换选项或新增目标版本。`MAJOR`：对已公开的 CLI、设置、报告结构或发布/更新契约作不兼容变更。`0.x` 阶段允许在 `MINOR` 中引入破坏性变更，但必须在发布说明中说明影响和迁移方式。
 - 发布前修改 workspace 版本、用 Cargo 刷新 `Cargo.lock`，运行 `npm --prefix ui ci`、`npm --prefix ui run build` 和 `cargo test --workspace --locked`。不要在 Tauri 配置、脚本或工作流另写一套应用版本号。
+- 发布前在 `ui/src/lib/changelog.ts` 顶部新增当前版本的更新日志条目，`version` 必须与 workspace 版本一致；应用更新后首次启动会展示一次，设置页可再次查看。
 
 ## 正式发布
 

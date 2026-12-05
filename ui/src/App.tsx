@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { listen } from "./lib/bridge";
+import { invoke, listen } from "./lib/bridge";
+import { entriesForUpdate, type ChangelogEntry } from "./lib/changelog";
 import { PAGES, type PageKey } from "./lib/nav";
+import type { AppInfo } from "./lib/types";
 import { useApp } from "./store/app";
 import { useQueue } from "./store/queue";
 import { Titlebar } from "./components/Titlebar";
 import { Sidebar } from "./components/Sidebar";
 import { Toaster } from "./components/Toaster";
+import { ChangelogModal } from "./components/ChangelogModal";
 import { ConvertPage } from "./pages/ConvertPage";
 import { StudioPage } from "./pages/StudioPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -61,13 +64,51 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 1200 : false));
   const init = useApp((s) => s.init);
   const ready = useApp((s) => s.ready);
+  const patchSettings = useApp((s) => s.patchSettings);
+  const persistSettings = useApp((s) => s.persistSettings);
   const queueCount = useQueue((s) => s.items.length);
+
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [updateEntries, setUpdateEntries] = useState<ChangelogEntry[]>([]);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const changelogChecked = useRef(false);
 
   useGlobalDrop();
 
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    if (!ready || changelogChecked.current) return;
+    changelogChecked.current = true;
+    let alive = true;
+    void (async () => {
+      try {
+        const info = await invoke<AppInfo>("get_app_info");
+        if (!alive) return;
+        setAppVersion(info.version);
+        const lastSeen = useApp.getState().settings.lastSeenVersion ?? "";
+        const entries = entriesForUpdate(lastSeen, info.version);
+        if (entries.length > 0) {
+          setUpdateEntries(entries);
+          setChangelogOpen(true);
+        }
+      } catch {
+        // The app remains usable if the version lookup fails.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [ready]);
+
+  const dismissChangelog = () => {
+    setChangelogOpen(false);
+    if (!appVersion) return;
+    patchSettings({ lastSeenVersion: appVersion });
+    void persistSettings();
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -152,6 +193,12 @@ export default function App() {
           )}
         </main>
       </div>
+      <ChangelogModal
+        open={changelogOpen}
+        onClose={dismissChangelog}
+        entries={updateEntries}
+        currentVersion={appVersion}
+      />
       <Toaster />
     </div>
   );

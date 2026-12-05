@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { Check, Copy, FolderOpen, Save } from "lucide-react";
+import { Check, Copy, FolderOpen, History, Save } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { VersionPicker } from "../components/VersionPicker";
+import { ChangelogModal } from "../components/ChangelogModal";
 import {
   Badge,
   Button,
@@ -16,6 +17,7 @@ import {
   Switch,
 } from "../components/ui";
 import { invoke, toJobFailure } from "../lib/bridge";
+import { CHANGELOG } from "../lib/changelog";
 import { normalizePath } from "../lib/format";
 import type { AppInfo, Settings } from "../lib/types";
 import { useApp } from "../store/app";
@@ -77,6 +79,7 @@ export function SettingsPage() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settingsPath, setSettingsPath] = useState("设置路径不可用");
   const [saving, setSaving] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -224,6 +227,12 @@ export function SettingsPage() {
               <span className="num mono text-[12px] text-ink">{appInfo?.version ?? "—"}</span>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => setChangelogOpen(true)}>
+              <History size={14} />
+              更新日志
+            </Button>
+          </div>
           <UpdateControls />
           <div className="panel-flat flex items-center gap-2 px-3.5 py-2.5">
             <span className="flex-none text-[11.5px] text-muted">设置路径</span>
@@ -244,6 +253,14 @@ export function SettingsPage() {
           </div>
         </div>
       </Panel>
+
+      <ChangelogModal
+        open={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
+        entries={CHANGELOG}
+        currentVersion={appInfo?.version ?? null}
+        mode="history"
+      />
     </div>
   );
 }
