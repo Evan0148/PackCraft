@@ -8,6 +8,19 @@ export interface ChangelogEntry {
 // 发布新版本时在数组顶部添加一条，version 必须与 workspace 版本一致。
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.6.0",
+    date: "2026-12-05",
+    title: "更新日志、1.21.11 修复与客户端部署",
+    changes: [
+      "新增：应用更新后首次启动展示本次更新日志，设置页可再次查看。",
+      "修复 1.21.10 / 1.21.11 核心着色器迁移：LineWidth 顶点属性、Globals / Fog uniform block、雾距离顶点输出。",
+      "修复 CIT 模型 ../ 相对贴图未解析、转换后贴图丢失的问题；兼容 pack.mcmeta 描述中的裸换行。",
+      "新增官方 1.21.11 着色器基准，1.21.11 不再复用 1.21.10。",
+      "客户端部署支持探测多个网易 / MCL 客户端并显示版本，支持 1.21 目标。",
+      "混淆包 / 加密包会给出明确提示，不再只显示底层压缩错误。",
+    ],
+  },
+  {
     version: "0.5.0",
     date: "2026-11-30",
     title: "真实预览与界面细节",
