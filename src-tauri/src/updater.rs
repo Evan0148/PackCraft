@@ -1,3 +1,4 @@
+mod elevate;
 mod payload;
 
 use std::time::Duration;
@@ -12,6 +13,10 @@ use crate::state::{ActivityConflict, AppState};
 
 #[derive(Default)]
 pub struct UpdateSession(Mutex<Option<Offer>>);
+
+pub fn run_update_helper_if_requested() -> Option<i32> {
+    elevate::run_if_requested()
+}
 
 struct Offer {
     updates: Vec<Update>,
@@ -64,7 +69,9 @@ pub enum UpdateError {
     Activity(#[from] ActivityConflict),
     #[error(transparent)]
     Payload(#[from] payload::PayloadError),
-    #[error("更新任务未完成：{0}")]
+    #[error(transparent)]
+    Elevation(#[from] elevate::ElevationError),
+    #[error("��������δ��ɣ�{0}")]
     Worker(#[from] tauri::Error),
 }
 
@@ -179,7 +186,13 @@ pub async fn install_update(
                             update.verify(&bytes)?;
                             let executable =
                                 std::env::current_exe().map_err(payload::PayloadError::from)?;
-                            payload::replace_portable(&bytes, &executable)?;
+                            match payload::replace_portable(&bytes, &executable) {
+                                Ok(()) => {}
+                                Err(error) if payload::is_permission_denied(&error) => {
+                                    elevate::install_elevated(&bytes, &executable)?;
+                                }
+                                Err(error) => return Err(error.into()),
+                            }
                         }
                     }
                     Ok(())

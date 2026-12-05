@@ -1,6 +1,12 @@
-use std::{fs, io, path::Path, time::Duration};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use tauri::ipc::Channel;
 use tauri_plugin_updater::Update;
 
@@ -76,6 +82,35 @@ pub async fn download(
 
 pub fn report(channel: &Channel<Progress>, event: Progress) {
     drop(channel.send(event));
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub fn write_temp_zip(bytes: &[u8]) -> Result<PathBuf, PayloadError> {
+    let mut file = tempfile::Builder::new()
+        .prefix("packcraft-update-")
+        .suffix(".zip")
+        .tempfile()?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    let (_, path) = file.keep().map_err(|error| error.error)?;
+    Ok(path)
+}
+
+pub fn is_permission_denied(error: &PayloadError) -> bool {
+    match error {
+        PayloadError::Io(error) => error.kind() == io::ErrorKind::PermissionDenied,
+        PayloadError::Restore { replace, restore, .. } => {
+            replace.kind() == io::ErrorKind::PermissionDenied
+                || restore.kind() == io::ErrorKind::PermissionDenied
+        }
+        _ => false,
+    }
 }
 
 pub fn replace_portable(bytes: &[u8], executable: &Path) -> Result<(), PayloadError> {
@@ -205,5 +240,28 @@ mod tests {
         assert!(running.wait().unwrap().success());
         result.unwrap();
         assert_eq!(fs::read(&executable).unwrap(), b"new binary");
+    }
+
+    #[test]
+    fn hashes_and_stages_update_packages() {
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        let path = write_temp_zip(b"payload").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"payload");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn detects_permission_denied_errors() {
+        let denied = PayloadError::Io(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "access denied",
+        ));
+        assert!(is_permission_denied(&denied));
+
+        let missing = PayloadError::Io(io::Error::new(io::ErrorKind::NotFound, "missing"));
+        assert!(!is_permission_denied(&missing));
     }
 }

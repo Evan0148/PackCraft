@@ -6,6 +6,11 @@ mod updater;
 
 use state::AppState;
 
+#[cfg(windows)]
+pub fn run_update_helper_if_requested() -> Option<i32> {
+    updater::run_update_helper_if_requested()
+}
+
 pub fn run() {
     let builder = tauri::Builder::default().manage(AppState::default());
     #[cfg(windows)]
