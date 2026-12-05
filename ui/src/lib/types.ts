@@ -341,7 +341,7 @@ export function defaultSettings(): Settings {
 }
 
 
-export type SplitGroup = "crosshair" | "sky" | "glint" | "lines" | "hud" | "font" | "cit";
+export type SplitGroup = "crosshair" | "sky" | "glint" | "lines" | "hud" | "font" | "cit" | "sound";
 
 export interface SplitGroupInfo {
   group: SplitGroup;

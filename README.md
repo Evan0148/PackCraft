@@ -178,7 +178,7 @@ ResourcePack-Conversion client-audio  [--client-dir <path>] [--pack <converted.z
 |---|---|---|
 | `-o, --output <dir>` | 必需 | 覆盖包输出目录 |
 | `--target <ver>` | 1.21.10 | 输出 `pack.mcmeta` 的目标版本 |
-| `--groups <list>` | 全部检测到的 | `crosshair,sky,glint,lines,hud,font,cit` |
+| `--groups <list>` | 全部检测到的 | `crosshair,sky,glint,lines,hud,font,cit,sound` |
 | `--combined` | false | 合并成一个覆盖包（默认每个功能一个 zip） |
 | `--description` / `--icon` | 自动 | 覆盖包简介与图标 |
 
@@ -194,7 +194,7 @@ ResourcePack-Conversion client-audio  [--client-dir <path>] [--pack <converted.z
 4. **校验** — 按目标版本规范检查：mcmeta 字段、JSON 严格解析、items 定义、引用可解析、残留清理、着色器版本；通过率环 + 状态筛选 + 明细展开。
 5. **报告** — 输出路径、目标/源格式、校验徽章、六项统计、迁移物品、显式降级、着色器、警告；导出 JSON、复制摘要、打开输出、资源管理器定位。
 6. **设置** — 跟随系统 / 浅色 / 深色主题、默认输出目录、默认目标版本、保留 CIT、日志级别；设置持久化到 `%AppData%\ResourcePack-Conversion\settings.json`（与 C# 版同路径、同 schema）。
-7. **分离覆盖包** — 读入多合一材质包，按功能拆出准星 / 天空 / 附魔流光 / 鱼竿线+选框 / PVP HUD / 字体 / CIT 物品；每个功能单独一个 zip，或合并成一个覆盖包；自动处理伪装 JPEG、CFF→TrueType 字体与包图标。
+7. **分离覆盖包** — 读入多合一材质包，按功能拆出准星 / 天空 / 附魔流光 / 鱼竿线+选框 / PVP HUD / 字体 / CIT 物品 / 音效；每个功能单独一个 zip，或合并成一个覆盖包；自动处理伪装 JPEG、CFF→TrueType 字体与包图标。
 8. **音效包工坊** — 导入 mp3 / wav / flac / m4a（已合规 OGG 自动跳过），FFmpeg WASM 本地转 44.1kHz 立体声 OGG Vorbis；按 1857 个原版声音事件（中文标签搜索）或自定义事件分配，生成 `pack.mcmeta`、`sounds.json` 与 OGG 并打包保存（Java）。音效流程参考 MC SoundsGen（MIT）。
 
 > 音效包工坊首次转码会从 CDN 加载 FFmpeg 核心（约 32MB），之后使用浏览器缓存；直接导入已符合规格的 OGG 时完全离线。

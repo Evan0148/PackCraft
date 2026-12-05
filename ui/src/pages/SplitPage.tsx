@@ -36,6 +36,7 @@ const GROUP_LABEL: Record<SplitGroup, string> = {
   hud: "PVP HUD",
   font: "字体",
   cit: "CIT / 物品",
+  sound: "音效",
 };
 
 export function SplitPage() {
@@ -184,7 +185,7 @@ export function SplitPage() {
       <PageHeader
         eyebrow="SPLIT OVERLAY"
         title="分离覆盖包"
-        description="读入一个多合一材质包，按功能拆成单一覆盖包（准星 / 天空 / 附魔流光 / 线条 / HUD / 字体 / CIT），可单独叠加到其他底包上。"
+        description="读入一个多合一材质包，按功能拆成单一覆盖包（准星 / 天空 / 附魔流光 / 线条 / HUD / 字体 / CIT / 音效），可单独叠加到其他底包上。"
         meta={
           <>
             <Badge tone="accent">多合一 → 单一覆盖包</Badge>

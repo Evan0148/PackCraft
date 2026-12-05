@@ -4,6 +4,8 @@ import type {
   JobProgressEvent,
   PresetInfo,
   Settings,
+  SplitGroup,
+  SplitOptions,
   TargetInfo,
   VerifyCheck,
   VerificationReport,
@@ -497,6 +499,62 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
       await delay(700);
       const report: VerificationReport = { passed: true, checks: demoChecks() };
       return report as unknown as T;
+    }
+    case "split_analyze": {
+      await delay(650);
+      const counts: Record<SplitGroup, number> = {
+        crosshair: 2,
+        sky: 5,
+        glint: 3,
+        lines: 2,
+        hud: 4,
+        font: 2,
+        cit: 12,
+        sound: 6,
+      };
+      const labels: Record<SplitGroup, string> = {
+        crosshair: "准星",
+        sky: "天空",
+        glint: "附魔流光",
+        lines: "鱼竿线 / 选框",
+        hud: "PVP HUD",
+        font: "字体",
+        cit: "CIT / 物品",
+        sound: "音效",
+      };
+      return {
+        input_path: String(a.inputPath ?? "D:\\ResourcePacks\\BedWars-1.8.9.zip"),
+        source_pack_format: 15,
+        groups: (Object.keys(counts) as SplitGroup[]).map((group) => ({
+          group,
+          label: labels[group],
+          files: counts[group],
+          bytes: counts[group] * 4096,
+        })),
+        warnings: [],
+      } as unknown as T;
+    }
+    case "split_run": {
+      await delay(900);
+      const options = a.options as SplitOptions;
+      const selected: SplitGroup[] = options.groups.length
+        ? options.groups
+        : ["crosshair", "sky", "glint", "lines", "hud", "font", "cit", "sound"];
+      const outputDir = options.output_dir || "D:\\Demo";
+      if (options.separate) {
+        return {
+          outputs: selected.map((group) => ({
+            group,
+            path: `${outputDir}\\demo-${group}.zip`,
+            files: 1,
+          })),
+          warnings: [],
+        } as unknown as T;
+      }
+      return {
+        outputs: [{ group: null, path: `${outputDir}\\demo-overlay.zip`, files: selected.length }],
+        warnings: [],
+      } as unknown as T;
     }
     case "cancel_job":
       cancelled.add(String(a.jobId));

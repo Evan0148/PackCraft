@@ -250,6 +250,9 @@ fn classify(path: &str) -> Option<SplitGroup> {
     {
         return Some(SplitGroup::Lines);
     }
+    if is_sound_path(&lower) {
+        return Some(SplitGroup::Sound);
+    }
     if lower.contains("/font/") {
         return Some(SplitGroup::Font);
     }
@@ -261,6 +264,19 @@ fn classify(path: &str) -> Option<SplitGroup> {
         return Some(SplitGroup::Cit);
     }
     None
+}
+
+fn is_sound_path(lower: &str) -> bool {
+    if !lower.starts_with("assets/") {
+        return false;
+    }
+    let mut parts = lower.split('/');
+    let _assets = parts.next();
+    let _namespace = parts.next();
+    if parts.next() == Some("sounds") {
+        return true;
+    }
+    lower.ends_with("/sounds.json") && lower.matches('/').count() == 2
 }
 
 fn push_copy(

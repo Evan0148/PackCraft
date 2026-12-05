@@ -118,7 +118,7 @@ fn print_usage() {
 split 选项（把多合一包拆成单一覆盖包）:
   -o, --output <dir>                输出目录（每个功能一个 zip；加 --combined 合成一个）
       --target <version>            目标版本（默认 1.21.10）
-      --groups <list>               逗号分隔: crosshair,sky,glint,lines,hud,font,cit（默认全部检测到的）
+      --groups <list>               逗号分隔: crosshair,sky,glint,lines,hud,font,cit,sound（默认全部检测到的）
       --combined                    所有选中功能合并成一个覆盖包
       --description <text>          覆盖包简介
       --icon <path>                 覆盖包图标
@@ -400,6 +400,7 @@ fn parse_split_group(value: &str) -> Option<SplitGroup> {
         "hud" => Some(SplitGroup::Hud),
         "font" | "字体" => Some(SplitGroup::Font),
         "cit" | "物品" => Some(SplitGroup::Cit),
+        "sound" | "音效" => Some(SplitGroup::Sound),
         _ => None,
     }
 }

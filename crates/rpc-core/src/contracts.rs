@@ -518,10 +518,11 @@ pub enum SplitGroup {
     Hud,
     Font,
     Cit,
+    Sound,
 }
 
 impl SplitGroup {
-    pub const ALL: [SplitGroup; 7] = [
+    pub const ALL: [SplitGroup; 8] = [
         SplitGroup::Crosshair,
         SplitGroup::Sky,
         SplitGroup::Glint,
@@ -529,6 +530,7 @@ impl SplitGroup {
         SplitGroup::Hud,
         SplitGroup::Font,
         SplitGroup::Cit,
+        SplitGroup::Sound,
     ];
 
     pub fn label(self) -> &'static str {
@@ -540,6 +542,7 @@ impl SplitGroup {
             SplitGroup::Hud => "PVP HUD",
             SplitGroup::Font => "字体",
             SplitGroup::Cit => "CIT / 物品",
+            SplitGroup::Sound => "音效",
         }
     }
 
@@ -552,6 +555,7 @@ impl SplitGroup {
             SplitGroup::Hud => "hud",
             SplitGroup::Font => "font",
             SplitGroup::Cit => "cit",
+            SplitGroup::Sound => "sound",
         }
     }
 }

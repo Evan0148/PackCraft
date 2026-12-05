@@ -1,7 +1,6 @@
 mod common;
 
 use rpc_core::CancellationToken;
-use rpc_core::io::PackSourceFactory;
 use rpc_core::migrators::pack_split;
 use rpc_core::{SplitGroup, SplitOptions};
 
@@ -33,6 +32,16 @@ fn split_separates_and_combines_groups() {
             br#"{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/foo"}}"#,
         ),
         ("assets/minecraft/textures/item/foo.png", png),
+        (
+            "assets/minecraft/sounds.json",
+            br#"{"custom.ding":{"sounds":["custom/ding"]}}"#,
+        ),
+        ("assets/minecraft/sounds/custom/ding.ogg", b"OggS-minecraft"),
+        (
+            "assets/custom/sounds.json",
+            br#"{"custom.foo":{"sounds":["foo"]}}"#,
+        ),
+        ("assets/custom/sounds/foo.ogg", b"OggS-custom"),
     ]);
     std::fs::write(&input, bytes).unwrap();
     let input_path = input.to_string_lossy().to_string();
@@ -50,6 +59,7 @@ fn split_separates_and_combines_groups() {
     assert!(files(SplitGroup::Sky) >= 1);
     assert!(files(SplitGroup::Font) >= 1);
     assert!(files(SplitGroup::Cit) >= 3);
+    assert!(files(SplitGroup::Sound) >= 4);
 
     let output_dir = dir.path().join("out");
     let options = SplitOptions {
@@ -98,6 +108,17 @@ fn split_separates_and_combines_groups() {
         .unwrap();
     assert!(font_json.contains("minecraft:include/space"));
 
+    let sound = result
+        .outputs
+        .iter()
+        .find(|output| output.group == Some(SplitGroup::Sound))
+        .unwrap();
+    let sound_source = rpc_core::io::PackSourceFactory::open(&sound.path).unwrap();
+    assert!(sound_source.exists("assets/minecraft/sounds.json"));
+    assert!(sound_source.exists("assets/minecraft/sounds/custom/ding.ogg"));
+    assert!(sound_source.exists("assets/custom/sounds.json"));
+    assert!(sound_source.exists("assets/custom/sounds/foo.ogg"));
+
     let combined_options = SplitOptions {
         separate: false,
         ..options
@@ -109,6 +130,7 @@ fn split_separates_and_combines_groups() {
     assert!(combined_source.exists("assets/minecraft/optifine/sky/world0/sky1.png"));
     assert!(combined_source.exists("assets/minecraft/items/foo.json"));
     assert!(combined_source.exists("assets/minecraft/font/default.json"));
+    assert!(combined_source.exists("assets/minecraft/sounds/custom/ding.ogg"));
 }
 
 
