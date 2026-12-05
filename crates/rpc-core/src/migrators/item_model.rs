@@ -437,14 +437,8 @@ fn rewrite_texture_ref(
     relocated: &mut HashMap<String, String>,
 ) -> String {
     if tex_ref.starts_with("./") || tex_ref.starts_with("../") {
-        let clean = if tex_ref.starts_with("../") {
-            None
-        } else {
-            Some(clean_relative(&format!("{model_dir}{tex_ref}")))
-        };
-        if let Some(clean_path) = clean
-            && !clean_path.is_empty()
-        {
+        let clean_path = clean_relative(&format!("{model_dir}{tex_ref}"));
+        if !clean_path.is_empty() {
             let file = if clean_path.to_ascii_lowercase().ends_with(".png") {
                 clean_path
             } else {

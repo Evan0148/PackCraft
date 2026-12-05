@@ -703,3 +703,159 @@ fn shader_removed_name_is_dropped_with_warning() {
         .iter()
         .any(|warning| warning.contains("官方不存在")));
 }
+
+
+const LINES_VSH_121_10: &str = r#"#version 150
+
+in vec3 Position;
+in vec4 Color;
+in vec3 Normal;
+
+uniform mat4 ModelViewMat;
+uniform mat4 ProjMat;
+uniform float LineWidth;
+uniform vec2 ScreenSize;
+uniform float GameTime;
+
+out float vertexDistance;
+out vec4 vertexColor;
+
+void main() {
+    vec4 linePosStart = ProjMat * ModelViewMat * vec4(Position, 1.0);
+    vec4 linePosEnd = ProjMat * ModelViewMat * vec4(Position + Normal, 1.0);
+    vec3 ndc1 = linePosStart.xyz / linePosStart.w;
+    vec3 ndc2 = linePosEnd.xyz / linePosEnd.w;
+    vec2 lineScreenDirection = normalize((ndc2.xy - ndc1.xy) * ScreenSize);
+    vec2 lineOffset = vec2(-lineScreenDirection.y, lineScreenDirection.x) * LineWidth / ScreenSize;
+    gl_Position = vec4((ndc1 + vec3(lineOffset, 0.0)) * linePosStart.w, linePosStart.w);
+    vertexDistance = length((ModelViewMat * vec4(Position, 1.0)).xyz);
+    vec4 temp = Color;
+    if (Color == vec4(0,0,0,.4)) {
+        float animation = GameTime * 1000.0;
+        temp = vec4(.5 + sin(2.0*3.14*.5*animation), .5, .5, 1.0);
+    }
+    vertexColor = temp;
+}
+"#;
+
+fn lines_shader_source() -> ZipPackSource {
+    ZipPackSource::from_bytes(common::create_zip_bytes(&[(
+        "assets/minecraft/shaders/core/rendertype_lines.vsh",
+        LINES_VSH_121_10.as_bytes(),
+    )]))
+    .unwrap()
+}
+
+#[test]
+fn shader_lines_upgraded_to_valid_1_21_10_program() {
+    let source = lines_shader_source();
+    let profile = TargetProfiles::get("1.21.10").unwrap();
+    let result = shader::migrate(&source, profile, &CancellationToken::new()).unwrap();
+    let text = String::from_utf8(
+        result
+            .replacements
+            .get("assets/minecraft/shaders/core/rendertype_lines.vsh")
+            .expect("lines shader should be rewritten")
+            .clone(),
+    )
+    .unwrap();
+
+    assert!(text.starts_with("#version 330"));
+    assert!(text.contains("#moj_import <minecraft:dynamictransforms.glsl>"));
+    assert!(text.contains("#moj_import <minecraft:projection.glsl>"));
+    assert!(text.contains("#moj_import <minecraft:globals.glsl>"));
+    assert!(text.contains("#moj_import <minecraft:fog.glsl>"));
+    assert!(text.contains("out float sphericalVertexDistance;"));
+    assert!(text.contains("out float cylindricalVertexDistance;"));
+    assert!(text.contains("fog_spherical_distance(Position)"));
+    assert!(!text.contains("uniform float LineWidth;"));
+    assert!(!text.contains("uniform vec2 ScreenSize;"));
+    assert!(!text.contains("uniform float GameTime;"));
+    assert!(!text.contains("out float vertexDistance;"));
+    assert!(!text.contains("in float LineWidth;"));
+}
+
+#[test]
+fn shader_lines_uses_linewidth_vertex_attribute_on_1_21_11() {
+    let source = lines_shader_source();
+    let profile = TargetProfiles::get("1.21.11").unwrap();
+    let result = shader::migrate(&source, profile, &CancellationToken::new()).unwrap();
+    let text = String::from_utf8(
+        result
+            .replacements
+            .get("assets/minecraft/shaders/core/rendertype_lines.vsh")
+            .expect("lines shader should be rewritten")
+            .clone(),
+    )
+    .unwrap();
+
+    assert!(text.contains("in float LineWidth;"));
+    assert!(!text.contains("uniform float LineWidth;"));
+    assert!(text.contains("#moj_import <minecraft:globals.glsl>"));
+    assert!(text.contains("#moj_import <minecraft:fog.glsl>"));
+    assert!(text.contains("sphericalVertexDistance = fog_spherical_distance(Position);"));
+}
+
+#[test]
+fn cit_relative_parent_texture_is_relocated_and_referenced() {
+    const PNG_1X1: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let dir = tempdir().unwrap();
+    let src = common::write_temp_zip(
+        dir.path(),
+        "cit-relative-src.zip",
+        &[
+            ("pack.mcmeta", br#"{"pack":{"description":"cit","pack_format":15}}"#),
+            (
+                "assets/minecraft/optifine/cit/diamond/10.properties",
+                b"items=diamond\nstackSize=10\nmodel=10\n",
+            ),
+            (
+                "assets/minecraft/optifine/cit/diamond/10.json",
+                br#"{"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/diamond","layer1":"../num64/10"}}"#,
+            ),
+            ("assets/minecraft/optifine/cit/num64/10.png", PNG_1X1),
+        ],
+    );
+    let out = dir.path().join("cit-relative-out.zip");
+    let opts = ConvertOptions {
+        input_path: src.to_string_lossy().into_owned(),
+        output_path: Some(out.to_string_lossy().into_owned()),
+        target: "1.21.11".to_string(),
+        prefix: Some("mx".to_string()),
+        ..Default::default()
+    };
+    ConversionEngine::convert(&opts, None, &CancellationToken::new()).unwrap();
+
+    let model = common::parse_json(&common::read_entry(
+        &out,
+        "assets/minecraft/models/item/mx/diamond/10.json",
+    ));
+    assert_eq!(
+        model["textures"]["layer1"].as_str(),
+        Some("minecraft:item/mx/diamond/10")
+    );
+    assert!(common::entries(&out)
+        .iter()
+        .any(|p| p == "assets/minecraft/textures/item/mx/diamond/10.png"));
+}
+
+#[test]
+fn mcmeta_accepts_raw_control_chars_in_description() {
+    let profile = TargetProfiles::get("1.21.10").unwrap();
+    let data = mcmeta::parse(
+        Some("{\"pack\":{\"pack_format\":15,\"description\":\"first\r\nsecond\"}}"),
+        profile,
+    );
+    assert!(data.present);
+    assert_eq!(data.source_pack_format, Some(15));
+    assert_eq!(
+        data.description.and_then(|v| v.as_str().map(str::to_string)),
+        Some("first\r\nsecond".to_string())
+    );
+}

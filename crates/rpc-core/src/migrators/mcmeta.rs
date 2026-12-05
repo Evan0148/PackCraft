@@ -18,7 +18,11 @@ pub fn parse(json_text: Option<&str>, _target: &TargetProfile) -> PackMcmetaData
         };
     };
 
-    let Ok(node) = serde_json::from_str::<Value>(raw) else {
+    let body = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let node = serde_json::from_str::<Value>(body)
+        .or_else(|_| serde_json::from_str::<Value>(&escape_control_chars_in_strings(body)))
+        .ok();
+    let Some(node) = node else {
         return PackMcmetaData {
             description: None,
             source_pack_format: None,
@@ -46,6 +50,42 @@ pub fn parse(json_text: Option<&str>, _target: &TargetProfile) -> PackMcmetaData
         source_pack_format: format,
         present: true,
     }
+}
+
+fn escape_control_chars_in_strings(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in raw.chars() {
+        if !in_string {
+            if ch == '"' {
+                in_string = true;
+            }
+            out.push(ch);
+            continue;
+        }
+        if escaped {
+            out.push(ch);
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => {
+                out.push(ch);
+                escaped = true;
+            }
+            '"' => {
+                out.push(ch);
+                in_string = false;
+            }
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 pub fn generate(data: &PackMcmetaData, profile: &TargetProfile) -> Vec<u8> {
