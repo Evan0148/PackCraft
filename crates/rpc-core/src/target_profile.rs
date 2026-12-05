@@ -151,7 +151,7 @@ const GENERATIONS: &[GenerationDef] = &[
     GenerationDef { aliases: &["1.21.7", "1.21.8"], format: 64, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: false, font_ref: false, grass_rename: true, baseline: "", palettes_rename: false },
     GenerationDef { aliases: &["1.21.9"], format: 69, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "1.21.10", palettes_rename: false },
     GenerationDef { aliases: &["1.21.10"], format: 69, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "1.21.10", palettes_rename: false },
-    GenerationDef { aliases: &["1.21.11"], format: 75, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "1.21.10", palettes_rename: false },
+    GenerationDef { aliases: &["1.21.11"], format: 75, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "1.21.11", palettes_rename: false },
     GenerationDef { aliases: &["26.1", "26.1.1", "26.1.2"], format: 84, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "26.1", palettes_rename: false },
     GenerationDef { aliases: &["26.2"], format: 88, minor: 0, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "26.2", palettes_rename: false },
     GenerationDef { aliases: &["26.3"], format: 97, minor: 1, item_defs: true, remove_shader_json: true, new_shaders: true, font_ref: true, grass_rename: true, baseline: "26.3", palettes_rename: true },
@@ -171,7 +171,11 @@ impl TargetProfiles {
                 .map(|g| {
                     let mut shader_renames = HashMap::new();
                     let mut removed_shaders = HashSet::new();
-                    if g.new_shaders && !g.baseline.is_empty() && g.baseline != "1.21.10" {
+                    if g.new_shaders
+                        && !g.baseline.is_empty()
+                        && g.baseline != "1.21.10"
+                        && g.baseline != "1.21.11"
+                    {
                         shader_renames.insert("rendertype_entity_translucent_cull".to_string(), "item".to_string());
                         shader_renames.insert("rendertype_item_entity_translucent_cull".to_string(), "item".to_string());
                         removed_shaders.insert("rendertype_entity_alpha".to_string());

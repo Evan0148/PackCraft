@@ -288,7 +288,7 @@ fn version_matrix_all_generations_match_profile_switches() {
                 .iter()
                 .any(|p| p == "assets/minecraft/shaders/core/rendertype_text_see_through.fsh");
             check(
-                text_see_through_kept == (profile.shader_baseline == "1.21.10"),
+                text_see_through_kept == (profile.shader_baseline == "1.21.10" || profile.shader_baseline == "1.21.11"),
                 format!("{version}: 自定义 text_see_through 状态不符"),
             );
         }
@@ -367,7 +367,7 @@ fn matrix_anchors_key_thresholds() {
     assert!(TargetProfiles::get("1.21.5").unwrap().remove_shader_program_json);
     assert!(!TargetProfiles::get("1.21.8").unwrap().new_shader_system);
     assert!(TargetProfiles::get("1.21.9").unwrap().new_shader_system);
-    assert_eq!(TargetProfiles::get("1.21.11").unwrap().shader_baseline, "1.21.10");
+    assert_eq!(TargetProfiles::get("1.21.11").unwrap().shader_baseline, "1.21.11");
     assert_eq!(TargetProfiles::get("26.1").unwrap().shader_baseline, "26.1");
     assert_eq!(TargetProfiles::get("26.2").unwrap().shader_baseline, "26.2");
     assert_eq!(TargetProfiles::get("26.3").unwrap().shader_baseline, "26.3");

@@ -29,17 +29,31 @@ fn version_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*#version[^\n]*\r?\n?").unwrap())
 }
 
-fn uniform_regexes() -> &'static [Regex] {
-    static RES: OnceLock<Vec<Regex>> = OnceLock::new();
-    RES.get_or_init(|| {
-        vec![
-            Regex::new(r"uniform\s+mat4\s+ModelViewMat\s*;\s*(\r?\n)?").unwrap(),
-            Regex::new(r"uniform\s+mat4\s+ProjMat\s*;\s*(\r?\n)?").unwrap(),
-            Regex::new(r"uniform\s+mat3\s+IViewRotMat\s*;\s*(\r?\n)?").unwrap(),
-            Regex::new(r"uniform\s+int\s+FogShape\s*;\s*(\r?\n)?").unwrap(),
-            Regex::new(r"uniform\s+vec4\s+ColorModulator\s*;\s*(\r?\n)?").unwrap(),
-        ]
+fn builtin_uniform_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?m)^[ \t]*uniform\s+[A-Za-z0-9_]+\s+",
+            r"(ModelViewMat|ProjMat|IViewRotMat|FogShape|ColorModulator|LineWidth|",
+            r"ScreenSize|GameTime|GlintAlpha|MenuBlurRadius|ModelOffset|TextureMat|",
+            r"FogColor|FogStart|FogEnd|FogEnvironmentalStart|FogEnvironmentalEnd|",
+            r"FogRenderDistanceStart|FogRenderDistanceEnd|FogSkyEnd|FogCloudsEnd)",
+            r"\s*;\s*\r?\n?"
+        ))
+        .unwrap()
     })
+}
+
+fn identifier_re(name: &str) -> Regex {
+    Regex::new(&format!(r"\b{}\b", regex::escape(name))).unwrap()
+}
+
+fn uses_identifier(text: &str, name: &str) -> bool {
+    identifier_re(name).is_match(text)
+}
+
+fn replace_identifier(text: &str, from: &str, to: &str) -> String {
+    identifier_re(from).replace_all(text, to).into_owned()
 }
 
 fn ws_re() -> &'static Regex {
@@ -200,7 +214,7 @@ fn handle_source(
         return Ok(());
     }
 
-    if target.shader_baseline != "1.21.10" {
+    if target.shader_baseline != "1.21.10" && target.shader_baseline != "1.21.11" {
         result.warnings.push(format!(
             "{file_name} 是自定义 core shader 代码，目标 {} 的着色器体系（uniform block / OIT 管线）与 1.21.9 时代差异过大，无法安全机械升级；已放弃，回退原版（需要作者按新体系重写）。",
             target.id
@@ -224,10 +238,16 @@ fn handle_source(
     }
 
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    let (upgraded, still_unsupported) = mechanical_upgrade(&text);
+    let (upgraded, still_unsupported) = mechanical_upgrade(
+        &text,
+        target,
+        ext == ".vsh",
+        new_base_name == "rendertype_lines",
+    );
     if still_unsupported {
         result.warnings.push(format!(
-            "{file_name} 含自定义 core shader 代码，无法与官方 1.21.10 逐行对齐，已放弃并回退到原版着色器（知识库 §6.2：宁可放弃不要猜）。"
+            "{file_name} 含自定义 core shader 代码，无法与官方 {} 逐行对齐，已放弃并回退到原版着色器（知识库 §6.2：宁可放弃不要猜）。",
+            target.shader_baseline
         ));
         result.dropped_names.push(base_name.to_string());
         result.deletions.insert(path.to_string());
@@ -246,7 +266,12 @@ fn handle_source(
     Ok(())
 }
 
-pub fn mechanical_upgrade(text: &str) -> (String, bool) {
+pub fn mechanical_upgrade(
+    text: &str,
+    target: &TargetProfile,
+    is_vertex: bool,
+    is_lines: bool,
+) -> (String, bool) {
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     let without_version = version_re().replace_all(body, "").into_owned();
     let mut result = format!("#version 330\n{without_version}");
@@ -262,6 +287,10 @@ pub fn mechanical_upgrade(text: &str) -> (String, bool) {
         })
         .into_owned();
 
+    // 1.20.x 的 FogStart/FogEnd 在 1.21.9+ 的 Fog uniform block 里改名。
+    result = replace_identifier(&result, "FogStart", "FogEnvironmentalStart");
+    result = replace_identifier(&result, "FogEnd", "FogEnvironmentalEnd");
+
     let nl = detect_newline(&result);
     if result.contains("fog_distance(") {
         let fog_outs = "out float sphericalVertexDistance;\r\nout float cylindricalVertexDistance;\r\n"
@@ -274,50 +303,117 @@ pub fn mechanical_upgrade(text: &str) -> (String, bool) {
             "vertexDistance = fog_distance(ModelViewMat, Position, FogShape);",
             &fog_assigns,
         );
+    } else if is_vertex {
+        convert_vertex_distance_to_fog(&mut result, nl);
     }
 
-    let mut removed = false;
-    for re in uniform_regexes() {
-        let before = result.clone();
-        result = re.replace_all(&result, "").into_owned();
-        if result != before {
-            removed = true;
-        }
+    result = builtin_uniform_re().replace_all(&result, "").into_owned();
+
+    // 1.21.11 把 LineWidth 从 DynamicTransforms 移到顶点属性。
+    if is_lines && is_vertex && target.pack_format >= 75 && uses_identifier(&result, "LineWidth") {
+        result = insert_after_last_in(&result, &format!("in float LineWidth;{nl}"));
     }
 
     {
         let nl = detect_newline(&result);
         let mut imports = String::new();
-        if (removed
-            && (result.contains("ModelViewMat")
-                || result.contains("FogShape")
-                || result.contains("IViewRotMat")
-                || result.contains("ColorModulator")))
-            || (!result.contains("dynamictransforms.glsl")
-                && (result.contains("ColorModulator")
-                    || result.contains("ModelViewMat")
-                    || result.contains("FogShape")
-                    || result.contains("IViewRotMat")))
-        {
+        let needs_dynamic = uses_identifier(&result, "ModelViewMat")
+            || uses_identifier(&result, "ColorModulator")
+            || uses_identifier(&result, "ModelOffset")
+            || uses_identifier(&result, "TextureMat")
+            || (target.pack_format < 75 && uses_identifier(&result, "LineWidth"));
+        if needs_dynamic && !result.contains("dynamictransforms.glsl") {
             imports.push_str(&format!("#moj_import <minecraft:dynamictransforms.glsl>{nl}"));
         }
-        if (removed && result.contains("ProjMat"))
-            || (!result.contains("projection.glsl") && result.contains("ProjMat"))
-        {
+        if uses_identifier(&result, "ProjMat") && !result.contains("projection.glsl") {
             imports.push_str(&format!("#moj_import <minecraft:projection.glsl>{nl}"));
+        }
+        let needs_globals = uses_identifier(&result, "ScreenSize")
+            || uses_identifier(&result, "GameTime")
+            || uses_identifier(&result, "GlintAlpha")
+            || uses_identifier(&result, "MenuBlurRadius")
+            || uses_identifier(&result, "CameraBlockPos")
+            || uses_identifier(&result, "CameraOffset")
+            || uses_identifier(&result, "UseRgss");
+        if needs_globals && !result.contains("globals.glsl") {
+            imports.push_str(&format!("#moj_import <minecraft:globals.glsl>{nl}"));
+        }
+        let needs_fog = uses_identifier(&result, "FogColor")
+            || uses_identifier(&result, "FogEnvironmentalStart")
+            || uses_identifier(&result, "FogEnvironmentalEnd")
+            || uses_identifier(&result, "FogRenderDistanceStart")
+            || uses_identifier(&result, "FogRenderDistanceEnd")
+            || uses_identifier(&result, "FogSkyEnd")
+            || uses_identifier(&result, "FogCloudsEnd")
+            || uses_identifier(&result, "fog_spherical_distance")
+            || uses_identifier(&result, "fog_cylindrical_distance")
+            || uses_identifier(&result, "apply_fog")
+            || uses_identifier(&result, "total_fog_value");
+        if needs_fog && !result.contains("fog.glsl") {
+            imports.push_str(&format!("#moj_import <minecraft:fog.glsl>{nl}"));
         }
         result = insert_after_last_import(&result, &imports, nl);
     }
 
-    let still_unsupported = result.contains("fog_distance(")
+    let mut still_unsupported = result.contains("fog_distance(")
         || result.contains("FogShape")
-        || result.contains("IViewRotMat");
+        || result.contains("IViewRotMat")
+        || result.contains("out float vertexDistance;");
+    if target.pack_format >= 75 && !is_lines && uses_identifier(&result, "LineWidth") {
+        still_unsupported = true;
+    }
 
     if !result.ends_with('\n') {
         result.push('\n');
     }
 
     (result, still_unsupported)
+}
+
+fn convert_vertex_distance_to_fog(result: &mut String, nl: &str) {
+    if !result.contains("out float vertexDistance;") {
+        return;
+    }
+    let outs = format!(
+        "out float sphericalVertexDistance;{nl}out float cylindricalVertexDistance;"
+    );
+    *result = replace_once(result, "out float vertexDistance;", &outs);
+
+    let official = "vertexDistance = length((ModelViewMat * vec4(Position, 1.0)).xyz);";
+    if result.contains(official) {
+        let assigns = format!(
+            "sphericalVertexDistance = fog_spherical_distance(Position);{nl}    cylindricalVertexDistance = fog_cylindrical_distance(Position);"
+        );
+        *result = replace_once(result, official, &assigns);
+        return;
+    }
+
+    let re = Regex::new(r"(?m)^[ \t]*vertexDistance\s*=\s*([^;]+);").unwrap();
+    if let Some(caps) = re.captures(result) {
+        let expr = caps.get(1).map(|m| m.as_str()).unwrap_or_default();
+        if expr.contains("Position") || expr.contains("ModelViewMat") {
+            let assigns = format!(
+                "sphericalVertexDistance = fog_spherical_distance(Position);{nl}    cylindricalVertexDistance = fog_cylindrical_distance(Position);"
+            );
+            *result = re.replace(result, assigns.as_str()).into_owned();
+        }
+    }
+}
+
+fn insert_after_last_in(text: &str, snippet: &str) -> String {
+    let re = Regex::new(r"(?m)^[ \t]*in\s+[^;]+;").unwrap();
+    if let Some(m) = re.find_iter(text).last() {
+        let bytes = text.as_bytes();
+        let mut at = m.end();
+        while at < bytes.len() && (bytes[at] == b'\r' || bytes[at] == b'\n') {
+            at += 1;
+        }
+        format!("{}{}{}", &text[..at], snippet, &text[at..])
+    } else if let Some(line_end) = text.find('\n') {
+        format!("{}{}{}", &text[..line_end + 1], snippet, &text[line_end + 1..])
+    } else {
+        format!("{text}{snippet}")
+    }
 }
 
 fn detect_newline(text: &str) -> &'static str {

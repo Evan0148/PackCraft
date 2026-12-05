@@ -223,7 +223,7 @@ fn version_registry_contains_26x_line() {
     assert_eq!(TargetProfiles::get("26.3").unwrap().pack_format, 97);
     assert_eq!(TargetProfiles::get("26.3").unwrap().format_minor, 1);
 
-    assert_eq!(TargetProfiles::get("1.21.11").unwrap().shader_baseline, "1.21.10");
+    assert_eq!(TargetProfiles::get("1.21.11").unwrap().shader_baseline, "1.21.11");
     assert_eq!(TargetProfiles::get("26.1").unwrap().shader_baseline, "26.1");
     assert_eq!(TargetProfiles::get("26.2").unwrap().shader_baseline, "26.2");
     assert_eq!(TargetProfiles::get("26.3").unwrap().shader_baseline, "26.3");

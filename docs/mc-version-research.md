@@ -74,7 +74,7 @@ CIT 对 1.21.3 及更早版本仍由 OptiFine（或 CIT Resewn）读取——**�
 | grass 改名 | short_grass→grass（反向，若输入含新名） | grass→short_grass | 同左 | 同左 | 同左 |
 
 注：
-- 着色器"官方对齐"目前内置 1.20.1 与 1.21.10 两套官方基准（`VanillaShaders`）；中间版本目标的 GLSL 保持输入原样 + 警告（1.21.5–1.21.8 的 GLSL 与 1.20.x 同代兼容）。
+- 着色器"官方对齐"目前内置 1.20.1、1.21.10 与 1.21.11 三套官方基准（`VanillaShaders`）；中间版本目标的 GLSL 保持输入原样 + 警告（1.21.5–1.21.8 的 GLSL 与 1.20.x 同代兼容）。
 - 目标版本低于输入包的 pack_format 时（降级），不删除任何内容并输出警告。
 
 
@@ -92,7 +92,8 @@ CIT 对 1.21.3 及更早版本仍由 OptiFine（或 CIT Resewn）读取——**�
 
 | 目标版本 | shader 基准 | 程序改名（输入旧名 → 输出新名） | 被移除（覆写→放弃+警告） |
 |---|---|---|---|
-| 1.21.9 / 1.21.10 / 1.21.11 | 1.21.10 | rendertype_entity_translucent_cull → rendertype_item_entity_translucent_cull | — |
+| 1.21.9 / 1.21.10 | 1.21.10 | rendertype_entity_translucent_cull → rendertype_item_entity_translucent_cull | — |
+| 1.21.11 | 1.21.11 | 同上；`LineWidth` 改为顶点属性 | — |
 | 26.1 / 26.1.1 / 26.1.2 | 26.1 | rendertype_item_entity_translucent_cull → item | rendertype_entity_alpha、rendertype_entity_decal、rendertype_translucent_moving_block |
 | 26.2 | 26.2 | 26.1 的全部 + rendertype_text → text、rendertype_text_background → text_background | + rendertype_text_{background_see_through,intensity,intensity_see_through,see_through} |
 | 26.3 | 26.3 | 26.2 的全部 + rendertype_clouds → clouds、rendertype_world_border → world_border | 同 26.2 |

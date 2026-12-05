@@ -9,6 +9,7 @@ const PACK_CATALOGS_ZIP: &[u8] = include_bytes!("../resources/pack-catalogs.zip"
 const PACK_BUNDLES_ZIP: &[u8] = include_bytes!("../resources/pack-bundles.zip");
 const SHADERS_1_20_1_ZIP: &[u8] = include_bytes!("../resources/shaders-1.20.1.zip");
 const SHADERS_1_21_10_ZIP: &[u8] = include_bytes!("../resources/shaders-1.21.10.zip");
+const SHADERS_1_21_11_ZIP: &[u8] = include_bytes!("../resources/shaders-1.21.11.zip");
 const SHADERS_26_1_ZIP: &[u8] = include_bytes!("../resources/shaders-26.1.zip");
 const SHADERS_26_2_ZIP: &[u8] = include_bytes!("../resources/shaders-26.2.zip");
 const SHADERS_26_3_ZIP: &[u8] = include_bytes!("../resources/shaders-26.3.zip");
@@ -202,11 +203,13 @@ impl PackAssetCatalog {
     }
 
     pub fn vanilla_shaders_for_baseline(baseline: &str) -> &'static HashMap<String, Vec<u8>> {
+        static S12111: OnceLock<HashMap<String, Vec<u8>>> = OnceLock::new();
         static S261: OnceLock<HashMap<String, Vec<u8>>> = OnceLock::new();
         static S262: OnceLock<HashMap<String, Vec<u8>>> = OnceLock::new();
         static S263: OnceLock<HashMap<String, Vec<u8>>> = OnceLock::new();
         match baseline {
             "1.20.1" => Self::vanilla_shaders_old(),
+            "1.21.11" => S12111.get_or_init(|| load_zip_exact(SHADERS_1_21_11_ZIP)),
             "26.1" => S261.get_or_init(|| load_zip_exact(SHADERS_26_1_ZIP)),
             "26.2" => S262.get_or_init(|| load_zip_exact(SHADERS_26_2_ZIP)),
             "26.3" => S263.get_or_init(|| load_zip_exact(SHADERS_26_3_ZIP)),
