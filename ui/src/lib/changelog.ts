@@ -1,0 +1,75 @@
+export interface ChangelogEntry {
+  version: string;
+  date: string;
+  title: string;
+  changes: string[];
+}
+
+// 发布新版本时在数组顶部添加一条，version 必须与 workspace 版本一致。
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "0.5.0",
+    date: "2026-11-30",
+    title: "真实预览与界面细节",
+    changes: [
+      "转换页新增真实 Minecraft 预览，分析后可看到包图标与自定义天空全景。",
+      "界面细节、动效与主题配色优化。",
+    ],
+  },
+  {
+    version: "0.4.0",
+    date: "2026-11-29",
+    title: "Inno Setup 安装器与 Gitee 镜像",
+    changes: [
+      "Windows 安装器改用 Inno Setup，自动更新通过便携 ZIP 替换单文件 EXE。",
+      "新增 Gitee 发行镜像与独立更新清单，下载失败时自动切换源。",
+    ],
+  },
+  {
+    version: "0.3.1",
+    date: "2026-11-29",
+    title: "Gitee 更新修复",
+    changes: ["修复 Gitee 清单路径与附件上传，更新源回退更稳定。"],
+  },
+  {
+    version: "0.3.0",
+    date: "2026-11-29",
+    title: "应用内更新",
+    changes: [
+      "新增应用内检查更新、签名校验与自动安装。",
+      "版本号改为语义化版本，设置页加入更新控件。",
+    ],
+  },
+];
+
+export const LATEST_CHANGELOG_VERSION = CHANGELOG[0]?.version ?? "";
+
+function versionParts(version: string): number[] {
+  return version
+    .split("-")[0]
+    .split(".")
+    .map((part) => {
+      const value = Number.parseInt(part, 10);
+      return Number.isFinite(value) ? value : 0;
+    });
+}
+
+export function compareVersions(a: string, b: string): number {
+  const left = versionParts(a);
+  const right = versionParts(b);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const diff = (left[index] ?? 0) - (right[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export function entriesForUpdate(lastSeen: string, current: string): ChangelogEntry[] {
+  if (!current.trim()) return [];
+  const upToCurrent = CHANGELOG.filter((entry) => compareVersions(entry.version, current) <= 0);
+  if (!lastSeen.trim()) {
+    const exact = upToCurrent.find((entry) => compareVersions(entry.version, current) === 0);
+    return exact ? [exact] : upToCurrent.slice(0, 1);
+  }
+  return upToCurrent.filter((entry) => compareVersions(entry.version, lastSeen) > 0);
+}

@@ -4,6 +4,16 @@ use std::sync::{
 };
 use thiserror::Error;
 
+fn io_message(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::InvalidData && error.to_string() == "Invalid checksum" {
+        return "压缩包校验失败：文件可能已损坏、下载不完整，或资源包经过混淆/加密保护".to_string();
+    }
+    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+        return "文件意外结束：压缩包可能不完整".to_string();
+    }
+    error.to_string()
+}
+
 /// Unified error type for `rpc-core`.
 #[derive(Debug, Error)]
 pub enum RpcError {
@@ -25,11 +35,42 @@ pub enum RpcError {
     #[error("JSON 解析错误: {0}")]
     Json(#[from] serde_json::Error),
 
-    #[error("IO 错误: {0}")]
+    #[error("IO 错误: {}", io_message(.0))]
     Io(#[from] std::io::Error),
 
     #[error("ZIP 处理错误: {0}")]
     Zip(#[from] zip::result::ZipError),
+}
+
+impl RpcError {
+    pub fn protection_notice(&self) -> Option<&'static str> {
+        match self {
+            RpcError::Io(error)
+                if error.kind() == std::io::ErrorKind::InvalidData
+                    && error.to_string() == "Invalid checksum" =>
+            {
+                Some("此资源包为混淆包，请联系作者亲自解决。")
+            }
+            RpcError::Zip(zip::result::ZipError::InvalidArchive(message))
+                if message.contains("Invalid CDFH offset in EOCD")
+                    || message.contains("Invalid local file header")
+                    || message.contains("Invalid checksum") =>
+            {
+                Some("此资源包为混淆包，请联系作者亲自解决。")
+            }
+            RpcError::Zip(zip::result::ZipError::UnsupportedArchive(message))
+                if message.contains("Password")
+                    || message.contains("password")
+                    || message.contains("encrypt") =>
+            {
+                Some("此资源包为加密包，请联系作者亲自解决。")
+            }
+            RpcError::Zip(zip::result::ZipError::InvalidPassword) => {
+                Some("此资源包为加密包，请联系作者亲自解决。")
+            }
+            _ => None,
+        }
+    }
 }
 
 pub type RpcResult<T> = Result<T, RpcError>;
@@ -59,5 +100,59 @@ impl CancellationToken {
         } else {
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn localizes_archive_checksum_errors() {
+        let error = RpcError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Invalid checksum",
+        ));
+        assert_eq!(
+            error.to_string(),
+            "IO 错误: 压缩包校验失败：文件可能已损坏、下载不完整，或资源包经过混淆/加密保护"
+        );
+    }
+
+    #[test]
+    fn keeps_unrelated_io_messages() {
+        let error = RpcError::Io(std::io::Error::new(std::io::ErrorKind::Other, "disk full"));
+        assert_eq!(error.to_string(), "IO 错误: disk full");
+    }
+
+    #[test]
+    fn identifies_protected_packs() {
+        let obfuscated = RpcError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Invalid checksum",
+        ));
+        assert_eq!(
+            obfuscated.protection_notice(),
+            Some("此资源包为混淆包，请联系作者亲自解决。")
+        );
+
+        let encrypted = RpcError::Zip(zip::result::ZipError::UnsupportedArchive(
+            "Password required to decrypt file",
+        ));
+        assert_eq!(
+            encrypted.protection_notice(),
+            Some("此资源包为加密包，请联系作者亲自解决。")
+        );
+
+        let broken_offset = RpcError::Zip(zip::result::ZipError::InvalidArchive(
+            "Invalid CDFH offset in EOCD".into(),
+        ));
+        assert_eq!(
+            broken_offset.protection_notice(),
+            Some("此资源包为混淆包，请联系作者亲自解决。")
+        );
+
+        let unrelated = RpcError::Io(std::io::Error::new(std::io::ErrorKind::Other, "disk full"));
+        assert_eq!(unrelated.protection_notice(), None);
     }
 }

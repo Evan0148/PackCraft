@@ -225,6 +225,7 @@ export interface Settings {
   logLevel: string;
   theme: "" | "Light" | "Dark";
   lastPrefix: string;
+  lastSeenVersion: string;
 }
 
 export interface AppInfo {
@@ -256,6 +257,11 @@ export interface PreviewItemTexture {
   sideTexture: string | null;
   isBlock: boolean;
   isHandheld: boolean;
+}
+
+export interface ClientCandidate {
+  path: string;
+  version: string;
 }
 
 export interface ClientAudioDeployResult {
@@ -330,6 +336,7 @@ export function defaultSettings(): Settings {
     logLevel: "Info",
     theme: "Dark",
     lastPrefix: "",
+    lastSeenVersion: "",
   };
 }
 

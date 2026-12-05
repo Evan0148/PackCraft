@@ -13,6 +13,13 @@ pub struct TargetInfo {
     pub new_shader_system: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientCandidateDto {
+    pub path: String,
+    pub version: String,
+}
+
 /// Progress notification emitted as `job-progress`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,6 +102,8 @@ pub struct Settings {
     pub theme: String,
     #[serde(alias = "LastPrefix")]
     pub last_prefix: String,
+    #[serde(alias = "LastSeenVersion")]
+    pub last_seen_version: String,
 }
 
 impl Default for Settings {
@@ -106,6 +115,39 @@ impl Default for Settings {
             log_level: "Info".to_string(),
             theme: "Dark".to_string(),
             last_prefix: String::new(),
+            last_seen_version: String::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn settings_serializes_last_seen_version_in_camel_case() {
+        let settings = Settings {
+            last_seen_version: "0.5.0".to_string(),
+            ..Settings::default()
+        };
+        let value = serde_json::to_value(&settings).unwrap();
+        assert_eq!(value["lastSeenVersion"], "0.5.0");
+        assert!(value.get("last_seen_version").is_none());
+    }
+
+    #[test]
+    fn legacy_settings_without_last_seen_version_still_load() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"target":"1.21.11","lastPrefix":"pack"}"#).unwrap();
+        assert_eq!(settings.target, "1.21.11");
+        assert_eq!(settings.last_prefix, "pack");
+        assert!(settings.last_seen_version.is_empty());
+    }
+
+    #[test]
+    fn pascal_case_last_seen_version_is_accepted() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"LastSeenVersion":"0.4.0"}"#).unwrap();
+        assert_eq!(settings.last_seen_version, "0.4.0");
     }
 }

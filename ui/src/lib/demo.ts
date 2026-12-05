@@ -8,6 +8,7 @@ import type {
   VerifyCheck,
   VerificationReport,
 } from "./types";
+import { LATEST_CHANGELOG_VERSION } from "./changelog";
 import { defaultSettings } from "./types";
 
 type Handler = (payload: unknown) => void;
@@ -533,7 +534,11 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
     case "prepare_icon":
       return demoPackIcon() as unknown as T;
     case "discover_clients":
-      return ["D:\\NetEase\\Minecraft\\1.20.1"] as unknown as T;
+      return [
+        { path: "D:\\MCLDownload\\Game\\.minecraft", version: "1.20.1" },
+        { path: "D:\\Games\\MCLDownload\\Game\\.minecraft", version: "1.20.1" },
+        { path: "D:\\Games\\netease_minecraft_neoforge", version: "1.21.11" },
+      ] as unknown as T;
     case "deploy_client":
       return {
         deployed: true,
@@ -550,7 +555,7 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
       return (a.paths as string[]).map((path) => (path.toLowerCase().includes("azhe") ? 14728700 : 8578545)) as unknown as T;
     case "get_app_info":
       return {
-        version: "0.1.0",
+        version: LATEST_CHANGELOG_VERSION || "0.1.0",
         settingsPath: "%AppData%\\ResourcePack-Conversion\\settings.json",
       } as unknown as T;
     case "pick_file":

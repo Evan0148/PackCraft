@@ -9,6 +9,12 @@ use zip::ZipArchive;
 
 use crate::contracts::ClientAudioDeployResult;
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ClientCandidate {
+    pub path: String,
+    pub version: String,
+}
+
 #[derive(Debug, Clone)]
 pub enum NbtTag {
     String(String),
@@ -221,7 +227,7 @@ pub fn apply_official_chinese_names(
     updated
 }
 
-pub fn discover_clients(hints: &[Option<&str>]) -> Vec<String> {
+pub fn discover_client_candidates(hints: &[Option<&str>]) -> Vec<ClientCandidate> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     for hint in hints.iter().flatten() {
         if !hint.trim().is_empty() {
@@ -262,7 +268,24 @@ pub fn discover_clients(hints: &[Option<&str>]) -> Vec<String> {
         }
     }
 
-    let mut roots_by_lower: BTreeMap<String, String> = BTreeMap::new();
+    #[cfg(windows)]
+    {
+        for letter in b'C'..=b'Z' {
+            let drive = format!("{}:\\", letter as char);
+            if !Path::new(&drive).is_dir() {
+                continue;
+            }
+            for relative in [
+                "netease_minecraft_neoforge",
+                r"MCLDownload\Game\.minecraft",
+                r"MCLDownload\.minecraft",
+            ] {
+                candidates.push(PathBuf::from(&drive).join(relative));
+            }
+        }
+    }
+
+    let mut roots_by_lower: BTreeMap<String, ClientCandidate> = BTreeMap::new();
     for cand in candidates {
         for suffix in [
             "",
@@ -276,14 +299,22 @@ pub fn discover_clients(hints: &[Option<&str>]) -> Vec<String> {
             } else {
                 cand.join(suffix)
             };
-            if root.join("heypixel").is_dir() && root.join("mods").is_dir() && has_1201_version(&root) {
+            if root.join("heypixel").is_dir()
+                && root.join("mods").is_dir()
+                && let Some(version) = client_version_label(&root)
+            {
                 let full = fs::canonicalize(&root)
                     .map(|p| {
                         let s = p.to_string_lossy().into_owned();
                         s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
                     })
                     .unwrap_or_else(|_| root.to_string_lossy().into_owned());
-                roots_by_lower.entry(full.to_ascii_lowercase()).or_insert(full);
+                roots_by_lower
+                    .entry(full.to_ascii_lowercase())
+                    .or_insert(ClientCandidate {
+                        path: full,
+                        version,
+                    });
             }
         }
     }
@@ -291,10 +322,18 @@ pub fn discover_clients(hints: &[Option<&str>]) -> Vec<String> {
     roots_by_lower.into_values().collect()
 }
 
+pub fn discover_clients(hints: &[Option<&str>]) -> Vec<String> {
+    discover_client_candidates(hints)
+        .into_iter()
+        .map(|candidate| candidate.path)
+        .collect()
+}
+
 pub fn deploy_to_client(
     explicit_client_dir: Option<&str>,
     source_pack_path: Option<&str>,
     converted_pack_path: Option<&str>,
+    target: Option<&str>,
 ) -> ClientAudioDeployResult {
     let mut updated_files = Vec::new();
     let mut warnings = Vec::new();
@@ -316,62 +355,70 @@ pub fn deploy_to_client(
     if client.is_empty() {
         return ClientAudioDeployResult {
             deployed: false,
-            summary: "未探测到网易 1.20.1 布吉岛客户端，已跳过客户端写入。".to_string(),
+            summary: "未探测到网易 1.20.1/1.21 客户端，已跳过客户端写入。".to_string(),
             updated_files,
-            warnings: vec!["未找到包含 heypixel/ 与 mods/ 的 1.20.1 客户端目录。".to_string()],
+            warnings: vec!["未找到包含 heypixel/、mods/ 与 1.20.1/1.21 版本的客户端目录。".to_string()],
         };
     }
 
     let client_path = Path::new(&client);
+    let version = client_version(client_path).unwrap_or_else(|| "未知版本".to_string());
+    let deploy_version = target
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or(version);
+    let is_modern = deploy_version.starts_with("1.21");
     let mut translated = 0usize;
-    let data_dir = client_path.join("heypixel").join("ViaForge").join("ViaLoader");
-    if data_dir.is_dir() && data_dir.join("viabackwards.yml").is_file() {
-        if let Some(via_jar) = find_viaforge_jar(&client_path.join("mods")) {
-            if let Ok(file) = File::open(&via_jar)
-                && let Ok(mut archive) = ZipArchive::new(file)
-            {
-                for name in MAPPING_FILES {
-                    let entry_name = format!("assets/viabackwards/data/{name}");
-                    let Ok(mut entry) = archive.by_name(&entry_name) else {
-                        continue;
-                    };
-                    let mut raw = Vec::new();
-                    if entry.read_to_end(&mut raw).is_err() {
-                        continue;
-                    }
-                    let Ok(jar_nbt) = read_nbt_compound(&raw) else {
-                        continue;
-                    };
-                    let dst_path = data_dir.join(name);
-                    let mut cur_nbt = if dst_path.is_file() {
-                        fs::read(&dst_path)
-                            .ok()
-                            .and_then(|b| read_nbt_compound(&b).ok())
-                            .unwrap_or_default()
-                    } else {
-                        HashMap::new()
-                    };
-                    let count = apply_official_chinese_names(&mut cur_nbt, &jar_nbt);
-                    if count > 0 {
-                        translated += count;
-                        let out_bytes = write_nbt_compound(&cur_nbt);
-                        let unchanged = fs::read(&dst_path)
-                            .ok()
-                            .is_some_and(|existing| existing == out_bytes);
-                        if !unchanged {
-                            backup_file(client_path, &dst_path, "mapping-config");
-                            if write_atomic(&dst_path, &out_bytes).is_ok() {
-                                updated_files.push(dst_path.to_string_lossy().into_owned());
+    if !is_modern {
+        let data_dir = client_path.join("heypixel").join("ViaForge").join("ViaLoader");
+        if data_dir.is_dir() && data_dir.join("viabackwards.yml").is_file() {
+            if let Some(via_jar) = find_viaforge_jar(&client_path.join("mods")) {
+                if let Ok(file) = File::open(&via_jar)
+                    && let Ok(mut archive) = ZipArchive::new(file)
+                {
+                    for name in MAPPING_FILES {
+                        let entry_name = format!("assets/viabackwards/data/{name}");
+                        let Ok(mut entry) = archive.by_name(&entry_name) else {
+                            continue;
+                        };
+                        let mut raw = Vec::new();
+                        if entry.read_to_end(&mut raw).is_err() {
+                            continue;
+                        }
+                        let Ok(jar_nbt) = read_nbt_compound(&raw) else {
+                            continue;
+                        };
+                        let dst_path = data_dir.join(name);
+                        let mut cur_nbt = if dst_path.is_file() {
+                            fs::read(&dst_path)
+                                .ok()
+                                .and_then(|b| read_nbt_compound(&b).ok())
+                                .unwrap_or_default()
+                        } else {
+                            HashMap::new()
+                        };
+                        let count = apply_official_chinese_names(&mut cur_nbt, &jar_nbt);
+                        if count > 0 {
+                            translated += count;
+                            let out_bytes = write_nbt_compound(&cur_nbt);
+                            let unchanged = fs::read(&dst_path)
+                                .ok()
+                                .is_some_and(|existing| existing == out_bytes);
+                            if !unchanged {
+                                backup_file(client_path, &dst_path, "mapping-config");
+                                if write_atomic(&dst_path, &out_bytes).is_ok() {
+                                    updated_files.push(dst_path.to_string_lossy().into_owned());
+                                }
                             }
                         }
                     }
                 }
+            } else {
+                warnings.push("未找到 ViaForge 模组 JAR，未更新高版本物品/附魔中文名称映射。".to_string());
             }
         } else {
-            warnings.push("未找到 ViaForge 模组 JAR，未更新高版本物品/附魔中文名称映射。".to_string());
+            warnings.push("客户端尚未生成 heypixel/ViaForge/ViaLoader/viabackwards.yml，跳过映射配置。".to_string());
         }
-    } else {
-        warnings.push("客户端尚未生成 heypixel/ViaForge/ViaLoader/viabackwards.yml，跳过映射配置。".to_string());
     }
 
     if let Some(conv) = converted_pack_path.filter(|s| !s.trim().is_empty())
@@ -410,10 +457,17 @@ pub fn deploy_to_client(
 
     ClientAudioDeployResult {
         deployed: true,
-        summary: format!(
-            "客户端部署完成（译名更新 {translated} 项，同步 {} 个文件，原模组 JAR 零改动）。",
-            updated_files.len()
-        ),
+        summary: if is_modern {
+            format!(
+                "{deploy_version} 客户端部署完成：同步 {} 个文件。",
+                updated_files.len()
+            )
+        } else {
+            format!(
+                "{deploy_version} 客户端部署完成（译名更新 {translated} 项，同步 {} 个文件，原模组 JAR 零改动）。",
+                updated_files.len()
+            )
+        },
         updated_files,
         warnings,
     }
@@ -546,11 +600,11 @@ fn find_viaforge_jar(mods_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-fn has_1201_version(client_root: &Path) -> bool {
-    let vers_dir = client_root.join("versions");
-    let Ok(dirs) = fs::read_dir(&vers_dir) else {
-        return false;
+fn client_versions(client_root: &Path) -> Vec<String> {
+    let Ok(dirs) = fs::read_dir(client_root.join("versions")) else {
+        return Vec::new();
     };
+    let mut found: Vec<(Vec<u32>, String)> = Vec::new();
     for dir_entry in dirs.flatten() {
         let dp = dir_entry.path();
         if !dp.is_dir() {
@@ -561,17 +615,47 @@ fn has_1201_version(client_root: &Path) -> bool {
         };
         for fe in files.flatten() {
             let fp = fe.path();
-            if fp.extension().and_then(|e| e.to_str()) == Some("json")
-                && let Ok(bytes) = fs::read(&fp)
-                && let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes)
-                && (root.get("id").and_then(|v| v.as_str()) == Some("1.20.1")
-                    || root.get("inheritsFrom").and_then(|v| v.as_str()) == Some("1.20.1"))
-            {
-                return true;
+            if fp.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
             }
+            let Ok(bytes) = fs::read(&fp) else {
+                continue;
+            };
+            let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+                continue;
+            };
+            let Some(id) = root
+                .get("id")
+                .and_then(|v| v.as_str())
+                .or_else(|| root.get("inheritsFrom").and_then(|v| v.as_str()))
+            else {
+                continue;
+            };
+            if id != "1.20.1" && !id.starts_with("1.21") {
+                continue;
+            }
+            let rank: Vec<u32> = id.split('.').filter_map(|part| part.parse().ok()).collect();
+            found.push((rank, id.to_string()));
         }
     }
-    false
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.dedup_by(|a, b| a.1 == b.1);
+    found.into_iter().map(|(_, id)| id).collect()
+}
+
+fn client_version(client_root: &Path) -> Option<String> {
+    client_versions(client_root).last().cloned()
+}
+
+fn client_version_label(client_root: &Path) -> Option<String> {
+    let versions = client_versions(client_root);
+    let has_1201 = versions.iter().any(|version| version == "1.20.1");
+    let has_121 = versions.iter().any(|version| version.starts_with("1.21"));
+    if has_1201 && has_121 {
+        Some("1.20.1 / 1.21".to_string())
+    } else {
+        versions.last().cloned()
+    }
 }
 
 fn backup_file(client_root: &Path, file_path: &Path, bucket: &str) {

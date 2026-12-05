@@ -45,6 +45,7 @@ import type {
   CanvasResponse,
   CatalogItem,
   ClientAudioDeployResult,
+  ClientCandidate,
   CrosshairStyle,
   CustomItemRule,
   OverlayPackOptions,
@@ -131,6 +132,13 @@ function LineRow({
   );
 }
 
+function clientKind(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.includes("mcl")) return "MCL";
+  if (lower.includes("netease")) return "网易";
+  return "自定义";
+}
+
 export function StudioPage() {
   const settings = useApp((s) => s.settings);
   const targets = useApp((s) => s.targets);
@@ -198,6 +206,7 @@ export function StudioPage() {
   const [fixModelIntegrity, setFixModelIntegrity] = useState(false);
   const [skyRuntime, setSkyRuntime] = useState<SkyTargetRuntime>("Preserve");
   const [clientDir, setClientDir] = useState("");
+  const [clientCandidates, setClientCandidates] = useState<ClientCandidate[]>([]);
   const [deploying, setDeploying] = useState(false);
 
   const bootstrappedRef = useRef(false);
@@ -340,10 +349,15 @@ export function StudioPage() {
 
   const discover = async () => {
     try {
-      const found = await invoke<string[]>("discover_clients", { hint: clientDir || null });
+      const found = await invoke<ClientCandidate[]>("discover_clients", { hint: clientDir || null });
+      setClientCandidates(found);
       if (found.length > 0) {
-        setClientDir(found[0]);
-        toast("info", "已探测到客户端", found[0]);
+        if (!found.some((candidate) => candidate.path === clientDir)) setClientDir(found[0].path);
+        toast(
+          "info",
+          found.length > 1 ? `检测到 ${found.length} 个客户端` : "已探测到客户端",
+          found.length > 1 ? "请在下方选择要部署的客户端。" : `${found[0].version} · ${found[0].path}`,
+        );
       } else {
         toast("info", "未探测到客户端", "请手动输入客户端路径。");
       }
@@ -358,6 +372,7 @@ export function StudioPage() {
       const response = await invoke<ClientAudioDeployResult>("deploy_client", {
         clientDir,
         pack: outputPath,
+        target,
       });
       const detail = response.warnings.length > 0 ? `${response.summary} ${response.warnings.join("；")}` : response.summary;
       toast(response.deployed ? "success" : "info", "客户端部署", detail);
@@ -952,13 +967,46 @@ export function StudioPage() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="客户端目录" hint="网易 1.20.1 布吉岛">
+                <Field label="客户端目录" hint="网易 1.20.1 / 1.21">
                   <Input
                     value={clientDir}
                     onChange={(event) => setClientDir(event.target.value)}
                     placeholder="留空后点击自动探测"
                   />
                 </Field>
+                {clientCandidates.length > 1 && (
+                  <div className="flex flex-col gap-1 rounded-xl border border-line bg-surface-2/30 p-1.5">
+                    <div className="px-1.5 pt-0.5 text-[10.5px] text-faint">
+                      检测到 {clientCandidates.length} 个客户端，选择要部署的一个
+                    </div>
+                    {clientCandidates.map((candidate) => {
+                      const selected = clientDir === candidate.path;
+                      return (
+                        <button
+                          key={candidate.path}
+                          type="button"
+                          onClick={() => setClientDir(candidate.path)}
+                          className={clsx(
+                            "pressable flex items-center gap-2 rounded-lg px-2 py-1.5 text-left",
+                            selected ? "bg-accent/10" : "hover:bg-surface-2",
+                          )}
+                        >
+                          <span className="flex h-5 w-5 flex-none items-center justify-center">
+                            {selected ? (
+                              <Check size={13} className="text-accent" />
+                            ) : (
+                              <span className="h-1.5 w-1.5 rounded-full bg-faint/50" />
+                            )}
+                          </span>
+                          <span className="mono min-w-0 flex-1 truncate text-[11px] text-muted">{candidate.path}</span>
+                          <span className="flex-none text-[10px] text-faint">
+                            {clientKind(candidate.path)} · {candidate.version}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" onClick={() => void discover()}>
                     <Radar size={14} />

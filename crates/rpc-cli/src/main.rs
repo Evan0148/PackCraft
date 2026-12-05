@@ -103,7 +103,7 @@ fn print_usage() {
   ResourcePack-Conversion verify        <input.zip|rar|dir> [--target <ver>] [--report verify.json] [--keep-optifine-cit]
   ResourcePack-Conversion overlay       -o <overlay.zip> [定制选项]
   ResourcePack-Conversion split         <input.zip|rar|dir> -o <output-dir> [--target <ver>] [--groups <list>] [--combined]
-  ResourcePack-Conversion client-audio  [--client-dir <path>] [--pack <converted.zip>]
+  ResourcePack-Conversion client-audio  [--client-dir <path>] [--pack <converted.zip>] [--target <version>]
 
 常用 convert 选项:
   -o, --output <path>                输出 zip 路径（--dry-run 时可省略）
@@ -139,7 +139,7 @@ split 选项（把多合一包拆成单一覆盖包）:
       --description <text>           简介文本（支持 § 码与 &#RRGGBB）
       --icon <path>                  自定义封面图片（自动居中裁剪为 128x128）
       --record-backups               修改的文件备份到 rpc/original-assets/
-      --client-audio [--client-dir]  显式部署汉化映射与资源包至本地布吉岛 1.20.1 客户端
+      --client-audio [--client-dir]  显式部署汉化映射与资源包至本地布吉岛 1.20.1 / 1.21 客户端
 
 退出码: 0 成功 | 1 失败 | 2 参数或输入非法 | 3 校验未通过"#
     );
@@ -408,7 +408,8 @@ fn run_client_audio(args: &[String]) -> Result<u8, RpcError> {
     let parsed = parse_args(args);
     let client_dir = parsed.options.get("--client-dir").map(String::as_str);
     let pack_path = parsed.options.get("--pack").map(String::as_str);
-    let res = client_audio::deploy_to_client(client_dir, None, pack_path);
+    let target = parsed.options.get("--target").map(String::as_str);
+    let res = client_audio::deploy_to_client(client_dir, None, pack_path, target);
     println!("{}", res.summary);
     for f in &res.updated_files {
         println!("  更新: {f}");

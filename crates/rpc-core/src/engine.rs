@@ -121,6 +121,18 @@ impl PackSource for PlannedPackSource<'_> {
 
 pub struct ConversionEngine;
 
+fn protected_pack_report(error: &RpcError) -> Option<VerificationReport> {
+    let notice = error.protection_notice()?;
+    let mut report = VerificationReport::new();
+    report.add_one(
+        "pack_protected",
+        notice,
+        CheckStatus::Fail,
+        "校验无法读取该包：疑似启用了防提取混淆/加密保护，或压缩包结构已损坏。",
+    );
+    Some(report)
+}
+
 impl ConversionEngine {
     pub fn analyze(
         input_path: impl AsRef<Path>,
@@ -268,14 +280,20 @@ impl ConversionEngine {
         keep_optifine_cit: bool,
         ct: &CancellationToken,
     ) -> RpcResult<VerificationReport> {
-        let source = PackSourceFactory::open(input_path)?;
+        let source = match PackSourceFactory::open(input_path) {
+            Ok(source) => source,
+            Err(error) => return protected_pack_report(&error).map_or(Err(error), Ok),
+        };
         let profile = TargetProfiles::get(target)?;
-        Verifier::verify(
+        match Verifier::verify(
             source.as_ref(),
             profile,
             &VerifyOptions { keep_optifine_cit },
             ct,
-        )
+        ) {
+            Ok(report) => Ok(report),
+            Err(error) => protected_pack_report(&error).map_or(Err(error), Ok),
+        }
     }
 
     pub fn convert(
@@ -772,6 +790,7 @@ impl ConversionEngine {
                     options.client_directory.as_deref(),
                     Some(&options.input_path),
                     Some(&output_path),
+                    Some(&options.target),
                 );
                 report.warnings.push(deploy_res.summary);
                 report.warnings.extend(deploy_res.warnings);

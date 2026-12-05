@@ -359,14 +359,29 @@ pub fn prepare_icon(path: String) -> Result<String, JobError> {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn discover_clients(hint: Option<String>) -> Vec<String> {
+pub fn discover_clients(hint: Option<String>) -> Vec<ClientCandidateDto> {
     let hint_ref = hint.as_deref();
-    client_audio::discover_clients(&[hint_ref])
+    client_audio::discover_client_candidates(&[hint_ref])
+        .into_iter()
+        .map(|candidate| ClientCandidateDto {
+            path: candidate.path,
+            version: candidate.version,
+        })
+        .collect()
 }
 
 #[tauri::command]
-pub fn deploy_client(client_dir: Option<String>, pack: Option<String>) -> ClientAudioDeployResult {
-    client_audio::deploy_to_client(client_dir.as_deref(), None, pack.as_deref())
+pub fn deploy_client(
+    client_dir: Option<String>,
+    pack: Option<String>,
+    target: Option<String>,
+) -> ClientAudioDeployResult {
+    client_audio::deploy_to_client(
+        client_dir.as_deref(),
+        None,
+        pack.as_deref(),
+        target.as_deref(),
+    )
 }
 
 // ---------------------------------------------------------------------------
