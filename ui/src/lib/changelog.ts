@@ -8,6 +8,18 @@ export interface ChangelogEntry {
 // 发布新版本时在数组顶部添加一条，version 必须与 workspace 版本一致。
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.7.0",
+    date: "2027-01-01",
+    title: "方块类分离、星空闪电覆盖包与全新 OOBE",
+    changes: [
+      "分离覆盖包新增「方块类」分组与二级贴图浏览器，支持检测新旧版 block(s) 贴图与动态动画，按分类、搜索、分辨率筛选并按张导出（自动附带 .png.mcmeta）。",
+      "分离覆盖包支持直接拖入 .zip / .rar 或解包目录并自动分析功能分组。",
+      "覆盖包工坊新增「星空闪电覆盖包」与 WebGL 3D 实时调参器，内置 8 种特效方案与 18 款配色预设，导出纯原版 1.17–26.4 rendertype_lightning 核心着色器。",
+      "新增带开场启动动画的 4 步首次引导（OOBE），支持外观实时切换、常用版本与输出目录预设，并可在「设置 → 关于」随时重播。",
+      "标题栏左上角更换为软件命令方块 Logo，同步优化二级视图转场节奏与细节质感。",
+    ],
+  },
+  {
     version: "0.6.1",
     date: "2026-12-05",
     title: "自动更新与分离音效",
