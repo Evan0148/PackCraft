@@ -4,6 +4,7 @@ import type {
   JobProgressEvent,
   PresetInfo,
   Settings,
+  SplitBlockTexture,
   SplitGroup,
   SplitOptions,
   TargetInfo,
@@ -12,6 +13,7 @@ import type {
 } from "./types";
 import { LATEST_CHANGELOG_VERSION } from "./changelog";
 import { defaultSettings } from "./types";
+import { BLOCK_TEXTURES } from "../pages/studio/preview/mcAssets";
 
 type Handler = (payload: unknown) => void;
 
@@ -501,7 +503,9 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
       return report as unknown as T;
     }
     case "split_analyze": {
-      await delay(650);
+      await delay(550);
+      const blocks = demoBlockTextures();
+      const blocksBytes = blocks.reduce((sum, item) => sum + item.bytes, 0);
       const counts: Record<SplitGroup, number> = {
         crosshair: 2,
         sky: 5,
@@ -511,6 +515,7 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
         font: 2,
         cit: 12,
         sound: 6,
+        blocks: blocks.length + blocks.filter((b) => b.animated).length,
       };
       const labels: Record<SplitGroup, string> = {
         crosshair: "准星",
@@ -521,6 +526,7 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
         font: "字体",
         cit: "CIT / 物品",
         sound: "音效",
+        blocks: "方块类",
       };
       return {
         input_path: String(a.inputPath ?? "D:\\ResourcePacks\\BedWars-1.8.9.zip"),
@@ -529,30 +535,41 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
           group,
           label: labels[group],
           files: counts[group],
-          bytes: counts[group] * 4096,
+          bytes: group === "blocks" ? blocksBytes : counts[group] * 4096,
         })),
+        blocks,
         warnings: [],
       } as unknown as T;
+    }
+    case "split_block_previews": {
+      await delay(140);
+      const paths = (a.paths as string[]) ?? [];
+      const out: Record<string, string> = {};
+      for (const path of paths) {
+        out[path] = demoBlockPreview(path);
+      }
+      return out as unknown as T;
     }
     case "split_run": {
       await delay(900);
       const options = a.options as SplitOptions;
       const selected: SplitGroup[] = options.groups.length
         ? options.groups
-        : ["crosshair", "sky", "glint", "lines", "hud", "font", "cit", "sound"];
+        : ["crosshair", "sky", "glint", "lines", "hud", "font", "cit", "sound", "blocks"];
       const outputDir = options.output_dir || "D:\\Demo";
+      const blockCount = options.selected_blocks ? options.selected_blocks.length : demoBlockTextures().length;
       if (options.separate) {
         return {
           outputs: selected.map((group) => ({
             group,
             path: `${outputDir}\\demo-${group}.zip`,
-            files: 1,
+            files: group === "blocks" ? blockCount : 1,
           })),
           warnings: [],
         } as unknown as T;
       }
       return {
-        outputs: [{ group: null, path: `${outputDir}\\demo-overlay.zip`, files: selected.length }],
+        outputs: [{ group: null, path: `${outputDir}\\demo-overlay.zip`, files: selected.length + (selected.includes("blocks") ? blockCount - 1 : 0) }],
         warnings: [],
       } as unknown as T;
     }
@@ -632,6 +649,155 @@ export async function demoInvoke<T>(cmd: string, args?: Record<string, unknown>)
     default:
       throw { kind: "failed", message: `演示模式未实现命令 ${cmd}` };
   }
+}
+
+const DEMO_BLOCK_DEFS: Array<[string, string, string, string, string, number, number, number, boolean, string?]> = [
+  ["minecraft", "diamond_ore", "ore", "矿石与金属", "钻石矿石", 812, 16, 16, false],
+  ["minecraft", "deepslate_diamond_ore", "ore", "矿石与金属", "深层钻石矿石", 944, 16, 16, false],
+  ["minecraft", "iron_ore", "ore", "矿石与金属", "铁矿石", 790, 16, 16, false],
+  ["minecraft", "gold_ore", "ore", "矿石与金属", "金矿石", 806, 16, 16, false],
+  ["minecraft", "emerald_ore", "ore", "矿石与金属", "绿宝石矿石", 825, 16, 16, false],
+  ["minecraft", "sandstone_top", "stone", "石材与砖", "砂岩 · 顶部", 698, 16, 16, false, "sandstoneTop"],
+  ["minecraft", "cut_sandstone", "stone", "石材与砖", "切制砂岩", 712, 16, 16, false, "cutSandstone"],
+  ["minecraft", "chiseled_sandstone", "stone", "石材与砖", "雕纹砂岩", 734, 16, 16, false, "chiseledSandstone"],
+  ["minecraft", "sandstone", "stone", "石材与砖", "砂岩", 726, 16, 16, false, "sandstoneSide"],
+  ["minecraft", "stone_bricks", "stone", "石材与砖", "石砖", 756, 16, 16, false, "stoneBricks"],
+  ["minecraft", "obsidian", "stone", "石材与砖", "黑曜石", 842, 16, 16, false, "obsidian"],
+  ["minecraft", "oak_planks", "wood", "木质与木板", "橡木木板", 784, 16, 16, false, "oakPlanks"],
+  ["minecraft", "birch_planks", "wood", "木质与木板", "白桦木板", 772, 16, 16, false, "birchPlanks"],
+  ["minecraft", "oak_log", "wood", "木质与木板", "橡木原木", 864, 16, 16, false],
+  ["minecraft", "dirt", "nature", "自然与植物", "泥土", 718, 16, 16, false, "dirt"],
+  ["minecraft", "grass_block_top", "nature", "自然与植物", "草方块 · 顶部", 815, 16, 16, false],
+  ["minecraft", "oak_leaves", "nature", "自然与植物", "橡树树叶", 936, 16, 16, false],
+  ["minecraft", "glass", "glass", "玻璃与透明", "玻璃", 468, 16, 16, false],
+  ["minecraft", "packed_ice", "glass", "玻璃与透明", "浮冰", 688, 16, 16, false],
+  ["minecraft", "white_wool", "wool", "羊毛与染色", "白色羊毛", 640, 16, 16, false],
+  ["minecraft", "red_wool", "wool", "羊毛与染色", "红色羊毛", 652, 16, 16, false],
+  ["minecraft", "cyan_wool", "wool", "羊毛与染色", "青色羊毛", 658, 16, 16, false],
+  ["minecraft", "redstone_lamp_on", "redstone", "红石与功能", "红石灯 · 开启", 892, 16, 16, false],
+  ["minecraft", "tnt_side", "redstone", "红石与功能", "TNT · 侧面", 914, 16, 16, false],
+  ["minecraft", "water_still", "liquid", "流体与动态", "水 · 静止", 4120, 16, 512, true],
+  ["minecraft", "lava_still", "liquid", "流体与动态", "熔岩 · 静止", 5380, 16, 320, true],
+  ["minecraft", "fire_0", "liquid", "流体与动态", "火焰 · 0", 3920, 16, 512, true],
+  ["minecraft", "netherrack", "nether_end", "下界与末地", "下界岩", 812, 16, 16, false],
+  ["minecraft", "glowstone", "nether_end", "下界与末地", "萤石", 928, 16, 16, false],
+  ["minecraft", "end_stone", "nether_end", "下界与末地", "末地石", 796, 16, 16, false],
+  ["optifine", "crystal_block", "other", "其他", "crystal block", 1420, 32, 32, false],
+];
+
+function demoBlockTextures(): SplitBlockTexture[] {
+  return DEMO_BLOCK_DEFS.map(([namespace, id, category, category_label, label, bytes, width, height, animated]) => ({
+    path: `assets/${namespace}/textures/block/${id}.png`,
+    id,
+    namespace,
+    category,
+    category_label,
+    label,
+    bytes,
+    width,
+    height,
+    animated,
+  }));
+}
+
+const demoThumbCache = new Map<string, string>();
+
+const DEMO_PALETTES: Record<string, [string, string, string]> = {
+  diamond_ore: ["#7d7d7d", "#636363", "#4be0e8"],
+  deepslate_diamond_ore: ["#4d4d55", "#3c3c44", "#4de2ea"],
+  iron_ore: ["#7d7d7d", "#626262", "#d8af93"],
+  gold_ore: ["#7d7d7d", "#626262", "#f6d147"],
+  emerald_ore: ["#7d7d7d", "#626262", "#26e076"],
+  oak_log: ["#6b5130", "#4f3a20", "#84673f"],
+  grass_block_top: ["#6ca243", "#588c34", "#82b955"],
+  oak_leaves: ["#4a7c2b", "#355d1c", "#669e40"],
+  glass: ["#c9edf7", "#e8fbff", "rgba(180,225,245,0.22)"],
+  packed_ice: ["#8cb4f5", "#a3c6ff", "#6e9ae6"],
+  white_wool: ["#e8e8e6", "#d2d2ce", "#f5f5f3"],
+  red_wool: ["#a62b24", "#8c201b", "#c13d35"],
+  cyan_wool: ["#168789", "#106e70", "#22a1a3"],
+  redstone_lamp_on: ["#e6aa54", "#8d5324", "#ffe49e"],
+  tnt_side: ["#cf3b2d", "#f0e8dc", "#333333"],
+  water_still: ["#2e66d6", "#3d79ed", "#5f98ff"],
+  lava_still: ["#d95516", "#f28e1c", "#ffcf4d"],
+  fire_0: ["#e8631a", "#ffaa24", "#fff09c"],
+  netherrack: ["#6b3030", "#542222", "#854141"],
+  glowstone: ["#e0b45c", "#a1752f", "#fff0a8"],
+  end_stone: ["#dedcb0", "#c2be8d", "#eeecd0"],
+  crystal_block: ["#8c6ff0", "#5b3fc4", "#d1c4ff"],
+};
+
+function demoBlockPreview(path: string): string {
+  const cached = demoThumbCache.get(path);
+  if (cached) return cached;
+  const def = DEMO_BLOCK_DEFS.find(([ns, id]) => `assets/${ns}/textures/block/${id}.png` === path);
+  if (def?.[9] && def[9] in BLOCK_TEXTURES) {
+    const url = BLOCK_TEXTURES[def[9] as keyof typeof BLOCK_TEXTURES];
+    demoThumbCache.set(path, url);
+    return url;
+  }
+  const id = def?.[1] ?? "stone";
+  const palette = DEMO_PALETTES[id] ?? ["#808080", "#686868", "#9a9a9a"];
+  const canvas = document.createElement("canvas");
+  canvas.width = 16;
+  canvas.height = 16;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  let seed = 0;
+  for (let i = 0; i < id.length; i += 1) seed = (seed * 31 + id.charCodeAt(i)) >>> 0;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  if (id === "glass") {
+    ctx.fillStyle = palette[2];
+    ctx.fillRect(0, 0, 16, 16);
+    ctx.strokeStyle = palette[0];
+    ctx.strokeRect(0.5, 0.5, 15, 15);
+    ctx.fillStyle = palette[1];
+    ctx.fillRect(3, 3, 2, 1);
+    ctx.fillRect(2, 4, 1, 2);
+    ctx.fillRect(11, 11, 2, 1);
+    ctx.fillRect(12, 10, 1, 1);
+  } else if (id === "tnt_side") {
+    ctx.fillStyle = palette[0];
+    ctx.fillRect(0, 0, 16, 16);
+    ctx.fillStyle = palette[1];
+    ctx.fillRect(0, 5, 16, 6);
+    ctx.fillStyle = palette[2];
+    ctx.fillRect(2, 6, 3, 1);
+    ctx.fillRect(3, 7, 1, 3);
+    ctx.fillRect(6, 6, 1, 4);
+    ctx.fillRect(7, 7, 1, 1);
+    ctx.fillRect(8, 8, 1, 1);
+    ctx.fillRect(9, 6, 1, 4);
+    ctx.fillRect(11, 6, 3, 1);
+    ctx.fillRect(12, 7, 1, 3);
+  } else {
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const r = rand();
+        if (id.includes("leaves") && r < 0.24) continue;
+        if (id.includes("ore")) {
+          ctx.fillStyle = r < 0.14 ? palette[2] : r < 0.58 ? palette[0] : palette[1];
+        } else if (id === "fire_0") {
+          const dist = Math.abs(x - 7.5) / 8 + (15 - y) / 18;
+          ctx.fillStyle = dist > 1.15 ? "transparent" : y > 11 ? palette[2] : y > 6 ? palette[1] : palette[0];
+        } else if (id === "redstone_lamp_on") {
+          const border = x === 0 || y === 0 || x === 15 || y === 15 || (x === y || x + y === 15) && x > 1 && x < 14;
+          ctx.fillStyle = border ? palette[1] : r > 0.4 ? palette[2] : palette[0];
+        } else {
+          ctx.fillStyle = r < 0.22 ? palette[2] : r < 0.65 ? palette[0] : palette[1];
+        }
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  const url = canvas.toDataURL("image/png");
+  demoThumbCache.set(path, url);
+  return url;
 }
 
 export const demoCanvas = { pixelsToUrl, patternPixels };

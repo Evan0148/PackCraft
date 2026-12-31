@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronRight,
   Download,
   Eraser,
   FolderOpen,
@@ -19,8 +21,10 @@ import {
   WandSparkles,
   X,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
+import type { IslandParent } from "../components/Sidebar";
 import { VersionPicker } from "../components/VersionPicker";
 import { ColorField } from "../components/ColorField";
 import {
@@ -48,6 +52,7 @@ import type {
   ClientCandidate,
   CrosshairStyle,
   CustomItemRule,
+  LightningCustomOptions,
   OverlayPackOptions,
   SkyTargetRuntime,
 } from "../lib/types";
@@ -56,6 +61,14 @@ import { CrosshairCanvas, type PaintMode } from "./studio/CrosshairCanvas";
 import { StudioPreview } from "./studio/preview/StudioPreview";
 import { FeaturePreview } from "./studio/preview/FeaturePreview";
 import type { StudioPreviewState } from "./studio/preview/types";
+import { LightningEditorView } from "./studio/lightning/LightningEditorView";
+import { LightningPreview } from "./studio/lightning/LightningPreview";
+import {
+  defaultLightningOptions,
+  lightningPresetLabel,
+  lightningSchemeLabel,
+} from "./studio/lightning/model";
+import "./split/splitAnimations.css";
 import {
   CROSSHAIR_STYLE_OPTIONS,
   EASE,
@@ -139,7 +152,13 @@ function clientKind(path: string): string {
   return "自定义";
 }
 
-export function StudioPage() {
+type StudioTitlePhase = "main" | "exiting-in" | "lightning" | "exiting-out";
+
+export function StudioPage({
+  onIslandChange,
+}: {
+  onIslandChange?: (island: IslandParent | null) => void;
+}) {
   const settings = useApp((s) => s.settings);
   const targets = useApp((s) => s.targets);
   const presets = useApp((s) => s.presets);
@@ -176,6 +195,98 @@ export function StudioPage() {
   const [outlineColor, setOutlineColor] = useState("#FF4466");
   const [outlineRainbow, setOutlineRainbow] = useState(false);
   const [outlineWidth, setOutlineWidth] = useState(2);
+
+  const [enableLightning, setEnableLightning] = useState(false);
+  const [lightningOptions, setLightningOptions] = useState<LightningCustomOptions>(defaultLightningOptions);
+  const [view, setView] = useState<"main" | "lightning">("main");
+  const [titlePhase, setTitlePhase] = useState<StudioTitlePhase>("main");
+  const [contentVisible, setContentVisible] = useState(true);
+  const [sectionKey, setSectionKey] = useState(0);
+  const [hasTransitioned, setHasTransitioned] = useState(false);
+  const phaseTimerRef = useRef<number | null>(null);
+  const reduce = Boolean(useReducedMotion());
+
+  const clearPhaseTimer = () => {
+    if (phaseTimerRef.current !== null) {
+      window.clearTimeout(phaseTimerRef.current);
+      phaseTimerRef.current = null;
+    }
+  };
+
+  const resetScrollTop = () => {
+    const area = document.querySelector(".scroll-area");
+    if (area) area.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  };
+
+  const exitLightning = useCallback(() => {
+    clearPhaseTimer();
+    onIslandChange?.(null);
+    setHasTransitioned(true);
+    if (reduce) {
+      setView("main");
+      setTitlePhase("main");
+      setContentVisible(true);
+      setSectionKey((k) => k + 1);
+      resetScrollTop();
+      return;
+    }
+    setTitlePhase("exiting-out");
+    phaseTimerRef.current = window.setTimeout(() => {
+      setView("main");
+      setTitlePhase("main");
+      setContentVisible(true);
+      setSectionKey((k) => k + 1);
+      resetScrollTop();
+      phaseTimerRef.current = null;
+    }, 220);
+  }, [onIslandChange, reduce]);
+
+  const enterLightning = useCallback(() => {
+    clearPhaseTimer();
+    setHasTransitioned(true);
+    onIslandChange?.({
+      page: "studio",
+      backLabel: "返回",
+      onBack: exitLightning,
+    });
+    if (reduce) {
+      setView("lightning");
+      setTitlePhase("lightning");
+      setContentVisible(true);
+      setSectionKey((k) => k + 1);
+      resetScrollTop();
+      return;
+    }
+    setTitlePhase("exiting-in");
+    setView("lightning");
+    setContentVisible(false);
+    resetScrollTop();
+    phaseTimerRef.current = window.setTimeout(() => {
+      setTitlePhase("lightning");
+      setContentVisible(true);
+      setSectionKey((k) => k + 1);
+      phaseTimerRef.current = null;
+    }, 220);
+  }, [exitLightning, onIslandChange, reduce]);
+
+  useEffect(() => {
+    return () => {
+      clearPhaseTimer();
+      onIslandChange?.(null);
+    };
+  }, [onIslandChange]);
+
+  useEffect(() => {
+    if (view !== "lightning") return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        exitLightning();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exitLightning, view]);
 
   const [hud, setHud] = useState<Record<HudKey, boolean>>({
     sharpness: false,
@@ -473,6 +584,7 @@ export function StudioPage() {
           }
         : null,
       custom_items: rules.length > 0 ? rules : null,
+      lightning: enableLightning ? lightningOptions : null,
       enable_via_items: viaItems,
       enable_via_sounds: viaSounds,
       dry_run: false,
@@ -480,23 +592,131 @@ export function StudioPage() {
     await build(options);
   };
 
+  const handleExportLightningStandalone = async () => {
+    const picked = await invoke<string | null>("pick_save_path", {
+      defaultName: `Starfield-Lightning-${target}.zip`,
+      extension: "zip",
+    }).catch((err) => {
+      toast("error", "选择输出路径失败", toJobFailure(err).message);
+      return null;
+    });
+    if (!picked) return;
+    setEnableLightning(true);
+    await build({
+      output_path: picked,
+      target,
+      description: `§b${lightningSchemeLabel(lightningOptions.scheme)} §r§7(${lightningPresetLabel(lightningOptions.preset_id)})`,
+      icon_path: iconPath.trim() || null,
+      fix_model_integrity: false,
+      auto_netherite: false,
+      auto_netherite_sword: false,
+      sky_runtime: "Preserve",
+      glint: null,
+      lines: null,
+      crosshair: null,
+      builtin_hud: null,
+      custom_items: null,
+      lightning: lightningOptions,
+      enable_via_items: false,
+      enable_via_sounds: false,
+      dry_run: false,
+    });
+  };
+
+  const renderTitle = () => {
+    if (titlePhase === "lightning") {
+      return (
+        <span className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={exitLightning}
+            aria-label="返回覆盖包工坊"
+            title="返回"
+            className="lmn-title-back flex h-8 w-8 flex-none items-center justify-center rounded-lg"
+          >
+            <ArrowLeft size={19} />
+          </button>
+          <button
+            type="button"
+            onClick={exitLightning}
+            className="lmn-title-parent cursor-pointer"
+          >
+            覆盖包工坊
+          </button>
+          <ChevronRight size={20} className="lmn-title-sep flex-none" />
+          <span className="lmn-title-current text-gradient">星空闪电</span>
+        </span>
+      );
+    }
+    if (titlePhase === "exiting-in") {
+      return <span className="lmn-title-exiting-in inline-block">覆盖包工坊</span>;
+    }
+    if (titlePhase === "exiting-out") {
+      return (
+        <span className="lmn-title-exiting-out inline-flex items-center gap-2">
+          <ArrowLeft size={19} className="lmn-exit-muted" />
+          <span className="lmn-exit-muted">覆盖包工坊</span>
+          <ChevronRight size={20} className="lmn-exit-sep" />
+          <span className="lmn-exit-current">星空闪电</span>
+        </span>
+      );
+    }
+    return (
+      <span className={clsx("inline-block", hasTransitioned && "lmn-title-restore")}>
+        覆盖包工坊
+      </span>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="OVERLAY STUDIO"
-        title="覆盖包工坊"
-        description="无需输入包，从零合成准星、附魔流光、鱼竿/方块选框、7 项 PVP HUD 与单物品缩放描边。"
+        eyebrow={view === "lightning" ? "OVERLAY STUDIO / LIGHTNING" : "OVERLAY STUDIO"}
+        title={renderTitle()}
+        description={
+          view === "lightning"
+            ? "实时调整星空闪电方案、配色预设、呼吸变色、透明强度与鼠标视差，导出纯原版核心着色器覆盖包。"
+            : "无需输入包，从零合成准星、附魔流光、鱼竿/方块选框、星空闪电、7 项 PVP HUD 与单物品缩放描边。"
+        }
         actions={
-          <>
+          view === "lightning" ? (
             <VersionPicker value={target} onChange={setTarget} targets={targets} className="w-[210px]" />
-            <Button variant="primary" onClick={() => void handleBuild()} disabled={!outputPath.trim() || busy}>
-              {busy ? <Spinner size={15} /> : <Sparkles size={15} />}
-              {busy ? "生成中…" : "生成覆盖包"}
-            </Button>
-          </>
+          ) : (
+            <>
+              <VersionPicker value={target} onChange={setTarget} targets={targets} className="w-[210px]" />
+              <Button variant="primary" onClick={() => void handleBuild()} disabled={!outputPath.trim() || busy}>
+                {busy ? <Spinner size={15} /> : <Sparkles size={15} />}
+                {busy ? "生成中…" : "生成覆盖包"}
+              </Button>
+            </>
+          )
         }
       />
 
+      {view === "lightning" ? (
+        <div
+          key={`lightning-${sectionKey}`}
+          className={clsx(
+            "transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            contentVisible ? "lmn-section-enter opacity-100" : "pointer-events-none opacity-0",
+          )}
+        >
+          <LightningEditorView
+            options={lightningOptions}
+            onChange={setLightningOptions}
+            enabled={enableLightning}
+            onEnabledChange={setEnableLightning}
+            target={target}
+            busy={busy}
+            onExportStandalone={() => void handleExportLightningStandalone()}
+            onBack={exitLightning}
+          />
+        </div>
+      ) : (
+      <div
+        key={`studio-main-${sectionKey}`}
+        className={clsx("flex flex-col gap-6", hasTransitioned && "lmn-section-enter")}
+      >
       <Reveal index={0}>
         <StudioPreview state={previewState} />
       </Reveal>
@@ -627,6 +847,56 @@ export function StudioPage() {
                   width={outlineWidth}
                   onWidth={setOutlineWidth}
                 />
+              </div>
+            </Panel>
+          </Reveal>
+
+          <Reveal index={1}>
+            <Panel className="p-5">
+              <SectionHeader
+                eyebrow="LIGHTNING OVERLAY"
+                title="星空闪电覆盖包"
+                description="内置 8 种特效方案与 18 款配色预设，生成原版 rendertype_lightning 星空核心着色器。"
+                actions={
+                  <Button size="sm" variant="secondary" onClick={enterLightning}>
+                    打开调参器
+                    <ChevronRight size={14} />
+                  </Button>
+                }
+              />
+              <div className="mt-4 grid grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                <LightningPreview options={lightningOptions} target={target} compact />
+                <div className="flex min-w-0 flex-col gap-3">
+                  <Switch
+                    checked={enableLightning}
+                    onChange={setEnableLightning}
+                    label="启用星空闪电"
+                    description="勾选后随覆盖包一并导出，也可在调参器中单独导出。"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge tone={enableLightning ? "accent" : "neutral"}>
+                      <Zap size={10} />
+                      {lightningSchemeLabel(lightningOptions.scheme)}
+                    </Badge>
+                    <Badge tone="neutral">{lightningPresetLabel(lightningOptions.preset_id)}</Badge>
+                    <Badge tone="neutral">1.17+ 核心着色器</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={enterLightning}>
+                      进入调参界面
+                      <ChevronRight size={13} />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void handleExportLightningStandalone()}
+                    >
+                      <Download size={13} />
+                      单独导出
+                    </Button>
+                  </div>
+                </div>
               </div>
             </Panel>
           </Reveal>
@@ -1026,6 +1296,8 @@ export function StudioPage() {
           </Reveal>
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }

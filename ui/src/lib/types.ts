@@ -199,6 +199,42 @@ export interface ConvertOptions {
   font_size?: number | null;
 }
 
+export type LightningScheme =
+  | "Starfield"
+  | "Aurora"
+  | "Void"
+  | "PureBeam"
+  | "GalaxyVortex"
+  | "CrystalPrism"
+  | "PixelStorm"
+  | "PlasmaArc";
+
+export interface LightningCustomOptions {
+  scheme: LightningScheme;
+  preset_id: string | null;
+  brightness: number;
+  base_brightness: number;
+  star_sparsity: number;
+  star_scale: number;
+  base_color_hex: string;
+  star_color_hex: string;
+  brighten_day_stars: boolean;
+  breathing_enabled: boolean;
+  breathing_speed: number;
+  breathing_amplitude: number;
+  translucent: boolean;
+  base_opacity: number;
+  overall_intensity: number;
+  parallax_enabled: boolean;
+  parallax_strength: number;
+  pitch_damping: number;
+  layers: number;
+  time_scale: number;
+  edge_glow: number;
+  twinkle_strength: number;
+  fog_influence: number;
+}
+
 export interface OverlayPackOptions {
   output_path: string;
   target: string;
@@ -213,6 +249,7 @@ export interface OverlayPackOptions {
   crosshair: CrosshairCustomOptions | null;
   builtin_hud: BuiltinHudOptions | null;
   custom_items: CustomItemRule[] | null;
+  lightning: LightningCustomOptions | null;
   enable_via_items: boolean;
   enable_via_sounds: boolean;
   dry_run: boolean;
@@ -226,6 +263,7 @@ export interface Settings {
   theme: "" | "Light" | "Dark";
   lastPrefix: string;
   lastSeenVersion: string;
+  oobeCompleted?: boolean;
 }
 
 export interface AppInfo {
@@ -337,11 +375,25 @@ export function defaultSettings(): Settings {
     theme: "Dark",
     lastPrefix: "",
     lastSeenVersion: "",
+    oobeCompleted: false,
   };
 }
 
 
-export type SplitGroup = "crosshair" | "sky" | "glint" | "lines" | "hud" | "font" | "cit" | "sound";
+export type SplitGroup = "crosshair" | "sky" | "glint" | "lines" | "hud" | "font" | "cit" | "sound" | "blocks";
+
+export interface SplitBlockTexture {
+  path: string;
+  id: string;
+  namespace: string;
+  category: string;
+  category_label: string;
+  label: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  animated: boolean;
+}
 
 export interface SplitGroupInfo {
   group: SplitGroup;
@@ -354,6 +406,7 @@ export interface SplitAnalysis {
   input_path: string;
   source_pack_format: number | null;
   groups: SplitGroupInfo[];
+  blocks: SplitBlockTexture[];
   warnings: string[];
 }
 
@@ -365,6 +418,7 @@ export interface SplitOptions {
   separate: boolean;
   description: string | null;
   icon_path: string | null;
+  selected_blocks: string[] | null;
 }
 
 export interface SplitOutput {

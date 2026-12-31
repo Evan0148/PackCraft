@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { motion } from "motion/react";
 import {
+  ArrowLeft,
   Crosshair,
   FileText,
   ListChecks,
@@ -16,6 +18,13 @@ import type { PageKey } from "../lib/nav";
 import { PAGES } from "../lib/nav";
 import { IconButton, Kbd } from "./ui";
 import { useApp } from "../store/app";
+import "../pages/split/splitAnimations.css";
+
+export interface IslandParent {
+  page: PageKey;
+  onBack: () => void;
+  backLabel?: string;
+}
 
 const ICONS: Record<PageKey, typeof Sparkles> = {
   convert: Sparkles,
@@ -34,23 +43,48 @@ export function Sidebar({
   collapsed,
   onToggleCollapsed,
   queueCount,
+  islandParent = null,
 }: {
   page: PageKey;
   onChange: (page: PageKey) => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   queueCount: number;
+  islandParent?: IslandParent | null;
 }) {
   const version = useApp((s) => s.ready);
+  const prevIslandRef = useRef<IslandParent | null>(null);
+  const [staggerReturn, setStaggerReturn] = useState(false);
+
+  useEffect(() => {
+    const wasIsland = prevIslandRef.current !== null;
+    prevIslandRef.current = islandParent;
+    if (wasIsland && !islandParent) {
+      setStaggerReturn(true);
+      const timer = window.setTimeout(() => setStaggerReturn(false), 1150);
+      return () => window.clearTimeout(timer);
+    }
+    if (islandParent) {
+      setStaggerReturn(false);
+    }
+    return undefined;
+  }, [islandParent]);
+
+  const visiblePages = islandParent
+    ? PAGES.filter((item) => item.key === islandParent.page)
+    : PAGES;
+
   return (
     <aside
       className={clsx(
-        "relative z-20 flex flex-none flex-col border-r border-line bg-canvas/45 backdrop-blur-xl transition-[width] duration-300",
+        "relative z-20 flex flex-none flex-col border-r border-line bg-canvas/45 backdrop-blur-xl transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
         collapsed ? "w-[74px]" : "w-[238px]",
       )}
     >
       <div className={clsx("flex h-12 flex-none items-center gap-2 px-3", collapsed && "justify-center")}>
-        {!collapsed && <span className="eyebrow">工作区</span>}
+        {!collapsed && (
+          <span className="eyebrow">{islandParent ? "聚焦视图" : "工作区"}</span>
+        )}
         <IconButton
           label={collapsed ? "展开侧栏" : "收起侧栏"}
           onClick={onToggleCollapsed}
@@ -60,18 +94,43 @@ export function Sidebar({
         </IconButton>
       </div>
 
-      <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 pb-3">
-        {PAGES.map((item) => {
+      <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto px-2.5 pb-3">
+        {islandParent && (
+          <>
+            <button
+              type="button"
+              title={collapsed ? (islandParent.backLabel ?? "返回") : undefined}
+              onClick={islandParent.onBack}
+              className={clsx(
+                "lmn-sidebar-back-enter group flex h-[40px] flex-none items-center gap-2.5 rounded-xl px-3 text-left text-muted transition-colors hover:bg-surface/80 hover:text-ink active:scale-[0.98]",
+                collapsed && "justify-center gap-0 px-0",
+              )}
+            >
+              <ArrowLeft size={16} className="flex-none transition-transform duration-200 group-hover:-translate-x-0.5" />
+              {!collapsed && (
+                <span className="truncate text-[13px] font-medium leading-tight">
+                  {islandParent.backLabel ?? "返回"}
+                </span>
+              )}
+            </button>
+            <div className="mx-2 my-1.5 h-px flex-none bg-line" />
+          </>
+        )}
+
+        {visiblePages.map((item, index) => {
           const Icon = ICONS[item.key];
-          const active = item.key === page;
+          const active = islandParent ? item.key === islandParent.page : item.key === page;
           return (
             <button
               key={item.key}
               type="button"
               title={collapsed ? item.label : undefined}
-              onClick={() => onChange(item.key)}
+              style={staggerReturn ? ({ "--nav-index": index } as React.CSSProperties) : undefined}
+              onClick={() => (islandParent ? islandParent.onBack() : onChange(item.key))}
               className={clsx(
                 "group relative flex h-[46px] flex-none items-center gap-3 rounded-xl px-3 text-left transition-colors",
+                islandParent && "lmn-sidebar-island-parent",
+                staggerReturn && "lmn-sidebar-item-stagger",
                 active ? "text-ink" : "text-muted hover:bg-surface/70 hover:text-ink",
                 collapsed && "justify-center gap-0 px-0",
               )}
@@ -81,7 +140,7 @@ export function Sidebar({
                   <motion.span
                     layoutId="nav-active"
                     className="absolute inset-0 rounded-xl border border-accent/20 bg-gradient-to-r from-accent/[0.14] via-accent/[0.05] to-transparent"
-                    transition={{ type: "spring", stiffness: 480, damping: 36 }}
+                    transition={{ type: "spring", stiffness: 260, damping: 30 }}
                   />
                   <span className="absolute left-0 top-1/2 h-5 w-[2.5px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_12px_var(--accent)]" />
                 </>

@@ -104,6 +104,8 @@ pub struct Settings {
     pub last_prefix: String,
     #[serde(alias = "LastSeenVersion")]
     pub last_seen_version: String,
+    #[serde(alias = "OobeCompleted")]
+    pub oobe_completed: bool,
 }
 
 impl Default for Settings {
@@ -116,6 +118,7 @@ impl Default for Settings {
             theme: "Dark".to_string(),
             last_prefix: String::new(),
             last_seen_version: String::new(),
+            oobe_completed: false,
         }
     }
 }
@@ -149,5 +152,17 @@ mod tests {
         let settings: Settings =
             serde_json::from_str(r#"{"LastSeenVersion":"0.4.0"}"#).unwrap();
         assert_eq!(settings.last_seen_version, "0.4.0");
+        assert!(!settings.oobe_completed);
+    }
+
+    #[test]
+    fn settings_serializes_oobe_completed_in_camel_case() {
+        let settings = Settings {
+            oobe_completed: true,
+            ..Settings::default()
+        };
+        let value = serde_json::to_value(&settings).unwrap();
+        assert_eq!(value["oobeCompleted"], true);
+        assert!(value.get("oobe_completed").is_none());
     }
 }

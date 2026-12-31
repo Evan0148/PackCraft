@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke, listen } from "./lib/bridge";
 import { entriesForUpdate, type ChangelogEntry } from "./lib/changelog";
@@ -7,9 +7,10 @@ import type { AppInfo } from "./lib/types";
 import { useApp } from "./store/app";
 import { useQueue } from "./store/queue";
 import { Titlebar } from "./components/Titlebar";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, type IslandParent } from "./components/Sidebar";
 import { Toaster } from "./components/Toaster";
 import { ChangelogModal } from "./components/ChangelogModal";
+import { OobeOverlay } from "./components/oobe/OobeOverlay";
 import { ConvertPage } from "./pages/ConvertPage";
 import { StudioPage } from "./pages/StudioPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -61,7 +62,13 @@ function useGlobalDrop() {
 
 export default function App() {
   const [page, setPage] = useState<PageKey>("convert");
+  const [islandParent, setIslandParent] = useState<IslandParent | null>(null);
   const [collapsed, setCollapsed] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 1200 : false));
+
+  const navigate = useCallback((nextPage: PageKey) => {
+    setIslandParent(null);
+    setPage(nextPage);
+  }, []);
   const init = useApp((s) => s.init);
   const ready = useApp((s) => s.ready);
   const patchSettings = useApp((s) => s.patchSettings);
@@ -71,6 +78,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateEntries, setUpdateEntries] = useState<ChangelogEntry[]>([]);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [oobeOpen, setOobeOpen] = useState(false);
   const changelogChecked = useRef(false);
 
   useGlobalDrop();
@@ -82,12 +90,18 @@ export default function App() {
   useEffect(() => {
     if (!ready || changelogChecked.current) return;
     changelogChecked.current = true;
+    const currentSettings = useApp.getState().settings;
+    const needsOobe = !currentSettings.oobeCompleted;
+    if (needsOobe) {
+      setOobeOpen(true);
+    }
     let alive = true;
     void (async () => {
       try {
         const info = await invoke<AppInfo>("get_app_info");
         if (!alive) return;
         setAppVersion(info.version);
+        if (needsOobe) return;
         const lastSeen = useApp.getState().settings.lastSeenVersion ?? "";
         const entries = entriesForUpdate(lastSeen, info.version);
         if (entries.length > 0) {
@@ -118,12 +132,12 @@ export default function App() {
       const found = PAGES.find((item) => item.shortcut === event.key);
       if (found) {
         event.preventDefault();
-        setPage(found.key);
+        navigate(found.key);
       }
     };
     const onNavigate = (event: Event) => {
       const detail = (event as CustomEvent<PageKey>).detail;
-      if (detail) setPage(detail);
+      if (detail) navigate(detail);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("rpc-navigate", onNavigate);
@@ -138,7 +152,7 @@ export default function App() {
   const content = (() => {
     switch (page) {
       case "studio":
-        return <StudioPage />;
+        return <StudioPage onIslandChange={setIslandParent} />;
       case "queue":
         return <QueuePage />;
       case "verify":
@@ -146,9 +160,9 @@ export default function App() {
       case "report":
         return <ReportPage />;
       case "settings":
-        return <SettingsPage />;
+        return <SettingsPage onOpenOobe={() => setOobeOpen(true)} />;
       case "split":
-        return <SplitPage />;
+        return <SplitPage onIslandChange={setIslandParent} />;
       case "sound":
         return <SoundPackPage />;
       default:
@@ -162,10 +176,11 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar
           page={page}
-          onChange={setPage}
+          onChange={navigate}
           collapsed={collapsed}
           onToggleCollapsed={() => setCollapsed((prev) => !prev)}
           queueCount={queueCount}
+          islandParent={islandParent}
         />
         <main className="@container relative min-w-0 flex-1">
           <div className="scroll-area h-full overflow-y-auto overflow-x-hidden">
@@ -193,6 +208,14 @@ export default function App() {
           )}
         </main>
       </div>
+      <OobeOverlay
+        open={oobeOpen}
+        version={appVersion}
+        onComplete={(landingPage) => {
+          setOobeOpen(false);
+          navigate(landingPage);
+        }}
+      />
       <ChangelogModal
         open={changelogOpen}
         onClose={dismissChangelog}

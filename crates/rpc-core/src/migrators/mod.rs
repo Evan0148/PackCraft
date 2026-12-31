@@ -9,6 +9,7 @@ pub mod font;
 pub mod glint_and_line;
 pub mod item_model;
 pub mod legacy_downgrader;
+pub mod lightning;
 pub mod mcmeta;
 pub mod model_integrity;
 pub mod netherite;

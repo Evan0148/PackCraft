@@ -70,6 +70,7 @@ fn split_separates_and_combines_groups() {
         separate: true,
         description: None,
         icon_path: None,
+        selected_blocks: None,
     };
     let result = pack_split::run(&options, None, &CancellationToken::new()).unwrap();
     assert!(result.outputs.len() >= 4);
@@ -133,4 +134,107 @@ fn split_separates_and_combines_groups() {
     assert!(combined_source.exists("assets/minecraft/sounds/custom/ding.ogg"));
 }
 
+#[test]
+fn split_detects_filters_and_previews_block_textures() {
+    use rpc_core::imaging::{RgbaImage, png_codec};
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("blocks.zip");
+
+    let mut solid_16 = RgbaImage::new(16, 16).unwrap();
+    solid_16.set_pixel(0, 0, 0x4f, 0xd8, 0xe8, 0xff);
+    let png_16 = png_codec::encode(&solid_16, false);
+
+    // 2x4 animated strip (2 frames of 2x2)
+    let mut strip = RgbaImage::new(2, 4).unwrap();
+    strip.set_pixel(0, 0, 0x20, 0x60, 0xff, 0xff);
+    strip.set_pixel(0, 2, 0xff, 0x00, 0x00, 0xff);
+    let strip_png = png_codec::encode(&strip, false);
+
+    let bytes = common::create_zip_bytes(&[
+        (
+            "pack.mcmeta",
+            br#"{"pack":{"pack_format":75,"description":"Block Pack"}}"#,
+        ),
+        ("assets/minecraft/textures/block/diamond_ore.png", &png_16),
+        ("assets/minecraft/textures/block/sandstone_top.png", &png_16),
+        ("assets/minecraft/textures/block/water_still.png", &strip_png),
+        (
+            "assets/minecraft/textures/block/water_still.png.mcmeta",
+            br#"{"animation":{"frametime":2}}"#,
+        ),
+        ("assets/minecraft/textures/blocks/stonebrick.png", &png_16),
+        ("assets/minecraft/textures/item/diamond_sword.png", &png_16),
+    ]);
+    std::fs::write(&input, bytes).unwrap();
+    let input_path = input.to_string_lossy().to_string();
+
+    let analysis = pack_split::analyze(&input_path, "1.21.11").unwrap();
+    let block_group = analysis
+        .groups
+        .iter()
+        .find(|info| info.group == SplitGroup::Blocks)
+        .unwrap();
+    // 4 block pngs + 1 companion .mcmeta
+    assert_eq!(block_group.files, 5);
+    assert_eq!(analysis.blocks.len(), 4);
+
+    let sandstone = analysis
+        .blocks
+        .iter()
+        .find(|b| b.id == "sandstone_top")
+        .unwrap();
+    assert_eq!(sandstone.category, "stone");
+
+    let water = analysis
+        .blocks
+        .iter()
+        .find(|b| b.id == "water_still")
+        .unwrap();
+    assert!(water.animated);
+    assert_eq!((water.width, water.height), (Some(2), Some(4)));
+
+    assert!(analysis.blocks.iter().any(|b| b.id == "stonebrick"));
+    assert!(!analysis.blocks.iter().any(|b| b.id == "diamond_sword"));
+
+    let previews = pack_split::build_block_previews(
+        &input_path,
+        &[
+            "assets/minecraft/textures/block/water_still.png".to_string(),
+            "assets/minecraft/textures/item/diamond_sword.png".to_string(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(previews.len(), 1);
+    let cropped = RgbaImage::try_decode(
+        &previews["assets/minecraft/textures/block/water_still.png"],
+    )
+    .unwrap()
+    .0;
+    assert_eq!((cropped.width, cropped.height), (2, 2));
+    assert_eq!(cropped.get_pixel(0, 0), (0x20, 0x60, 0xff, 0xff));
+
+    let output_dir = dir.path().join("out");
+    let options = SplitOptions {
+        input_path,
+        output_dir: output_dir.to_string_lossy().to_string(),
+        target: "1.21.11".to_string(),
+        groups: vec![SplitGroup::Blocks],
+        separate: true,
+        description: None,
+        icon_path: None,
+        selected_blocks: Some(vec![
+            "assets/minecraft/textures/block/water_still.png".to_string(),
+            "assets/minecraft/textures/blocks/stonebrick.png".to_string(),
+        ]),
+    };
+    let result = pack_split::run(&options, None, &CancellationToken::new()).unwrap();
+    assert_eq!(result.outputs.len(), 1);
+    let out_source = rpc_core::io::PackSourceFactory::open(&result.outputs[0].path).unwrap();
+    assert!(out_source.exists("assets/minecraft/textures/block/water_still.png"));
+    assert!(out_source.exists("assets/minecraft/textures/block/water_still.png.mcmeta"));
+    assert!(out_source.exists("assets/minecraft/textures/blocks/stonebrick.png"));
+    assert!(!out_source.exists("assets/minecraft/textures/block/diamond_ore.png"));
+    assert!(!out_source.exists("assets/minecraft/textures/block/sandstone_top.png"));
+}
 

@@ -326,6 +326,7 @@ fn run_overlay(args: &[String]) -> Result<u8, RpcError> {
         crosshair,
         builtin_hud: hud,
         custom_items,
+        lightning: None,
         enable_via_items: parsed.flags.contains("--via-items"),
         enable_via_sounds: parsed.flags.contains("--via-sounds"),
         dry_run,
@@ -371,6 +372,7 @@ fn run_split(args: &[String]) -> Result<u8, RpcError> {
         separate: !parsed.flags.contains("--combined"),
         description: parsed.options.get("--description").cloned(),
         icon_path: parsed.options.get("--icon").cloned(),
+        selected_blocks: None,
     };
     let ct = CancellationToken::new();
     let mut progress = |progress: ConversionProgress| {
@@ -401,6 +403,7 @@ fn parse_split_group(value: &str) -> Option<SplitGroup> {
         "font" | "字体" => Some(SplitGroup::Font),
         "cit" | "物品" => Some(SplitGroup::Cit),
         "sound" | "音效" => Some(SplitGroup::Sound),
+        "blocks" | "block" | "方块" | "方块类" => Some(SplitGroup::Blocks),
         _ => None,
     }
 }

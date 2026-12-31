@@ -25,17 +25,29 @@ export function useDragActive(): boolean {
 export function DropZone({
   value,
   onPick,
+  onPickFolder,
   onAnalyze,
   onClear,
   busy,
   analyzing,
+  emptyTitle = "把资源包拖到这里",
+  draggingTitle = "松开以载入资源包",
+  emptyDescription = "支持 .zip / .rar（原生固实 RAR）以及解包后的资源包目录",
+  analyzeLabel = "分析",
+  compact = false,
 }: {
   value: string;
   onPick: () => void;
+  onPickFolder?: () => void;
   onAnalyze: () => void;
   onClear: () => void;
   busy?: boolean;
   analyzing?: boolean;
+  emptyTitle?: string;
+  draggingTitle?: string;
+  emptyDescription?: string;
+  analyzeLabel?: string;
+  compact?: boolean;
 }) {
   const dragging = useDragActive();
   const reduce = Boolean(useReducedMotion());
@@ -99,9 +111,9 @@ export function DropZone({
               <RefreshCw size={13} />
               更换
             </Button>
-            <Button variant="primary" size="sm" onClick={onAnalyze} disabled={busy}>
+            <Button variant="primary" size="sm" onClick={onAnalyze} disabled={busy || analyzing}>
               {analyzing ? <Spinner size={13} /> : <FileSearch size={13} />}
-              {analyzing ? "分析中" : "分析"}
+              {analyzing ? "分析中" : analyzeLabel}
             </Button>
             <IconButton label="清除输入" onClick={onClear} className="h-8 w-8">
               <X size={14} />
@@ -109,28 +121,42 @@ export function DropZone({
           </div>
         </div>
       ) : (
-        <div className="relative flex flex-col items-center gap-3 px-6 py-10 text-center">
-          <div className="float-slow relative flex h-16 w-16 items-center justify-center rounded-[20px] border border-line bg-gradient-to-br from-surface-2 to-transparent">
-            <FolderOpen size={26} className="text-accent" />
+        <div
+          className={clsx(
+            "relative flex flex-col items-center gap-3 px-6 text-center",
+            compact ? "py-6" : "py-10",
+          )}
+        >
+          <div
+            className={clsx(
+              "float-slow relative flex items-center justify-center rounded-[20px] border border-line bg-gradient-to-br from-surface-2 to-transparent",
+              compact ? "h-12 w-12 rounded-2xl" : "h-16 w-16",
+            )}
+          >
+            <FolderOpen size={compact ? 21 : 26} className="text-accent" />
             <div className="absolute -right-1.5 -top-1.5 h-3 w-3 rounded-sm border border-accent/40 bg-accent/20" />
             <div className="absolute -bottom-2 left-2 h-2 w-2 rounded-sm border border-accent-2/40 bg-accent-2/20" />
           </div>
           <div>
-            <div className="text-[15px] font-semibold text-ink">
-              {dragging ? "松开以载入资源包" : "把资源包拖到这里"}
+            <div className={clsx("font-semibold text-ink", compact ? "text-[14px]" : "text-[15px]")}>
+              {dragging ? draggingTitle : emptyTitle}
             </div>
-            <div className="mt-1 text-[12px] text-muted">
-              支持 .zip / .rar（原生固实 RAR）以及解包后的资源包目录
-            </div>
+            <div className="mt-1 text-[12px] text-muted">{emptyDescription}</div>
           </div>
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
             <Button variant="secondary" size="sm" onClick={onPick}>
               <FolderOpen size={13} />
               选择文件
             </Button>
-            <Button variant="ghost" size="sm" onClick={onAnalyze} disabled={busy}>
-              先分析再转换
-            </Button>
+            {onPickFolder ? (
+              <Button variant="ghost" size="sm" onClick={onPickFolder}>
+                选择目录
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={onAnalyze} disabled={busy}>
+                先分析再转换
+              </Button>
+            )}
           </div>
         </div>
       )}

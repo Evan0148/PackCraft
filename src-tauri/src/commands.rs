@@ -210,6 +210,22 @@ pub async fn split_analyze(input_path: String, target: String) -> Result<SplitAn
 }
 
 #[tauri::command]
+pub async fn split_block_previews(
+    input_path: String,
+    paths: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, JobError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = pack_split::build_block_previews(&input_path, &paths).map_err(job_error)?;
+        Ok(raw
+            .into_iter()
+            .map(|(path, png)| (path, data_url(png)))
+            .collect())
+    })
+    .await
+    .map_err(failed)?
+}
+
+#[tauri::command]
 pub async fn split_run(
     options: SplitOptions,
     job_id: String,

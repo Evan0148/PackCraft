@@ -31,6 +31,7 @@ pub fn run() {
             commands::analyze,
             commands::convert,
             commands::split_analyze,
+            commands::split_block_previews,
             commands::split_run,
             commands::build_overlay,
             commands::verify,

@@ -159,6 +159,77 @@ pub struct CustomItemRule {
     pub custom_display_name: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LightningScheme {
+    #[default]
+    Starfield,
+    Aurora,
+    Void,
+    PureBeam,
+    GalaxyVortex,
+    CrystalPrism,
+    PixelStorm,
+    PlasmaArc,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LightningCustomOptions {
+    pub scheme: LightningScheme,
+    pub preset_id: Option<String>,
+    pub brightness: f64,
+    pub base_brightness: f64,
+    pub star_sparsity: f64,
+    pub star_scale: f64,
+    pub base_color_hex: String,
+    pub star_color_hex: String,
+    pub brighten_day_stars: bool,
+    pub breathing_enabled: bool,
+    pub breathing_speed: f64,
+    pub breathing_amplitude: f64,
+    pub translucent: bool,
+    pub base_opacity: f64,
+    pub overall_intensity: f64,
+    pub parallax_enabled: bool,
+    pub parallax_strength: f64,
+    pub pitch_damping: f64,
+    pub layers: u32,
+    pub time_scale: f64,
+    pub edge_glow: f64,
+    pub twinkle_strength: f64,
+    pub fog_influence: f64,
+}
+
+impl Default for LightningCustomOptions {
+    fn default() -> Self {
+        Self {
+            scheme: LightningScheme::Starfield,
+            preset_id: Some("avaritia".to_string()),
+            brightness: 1.0,
+            base_brightness: 0.6,
+            star_sparsity: 240.0,
+            star_scale: 1.0,
+            base_color_hex: "#1E7E91".to_string(),
+            star_color_hex: "#EEFFFF".to_string(),
+            brighten_day_stars: false,
+            breathing_enabled: true,
+            breathing_speed: 2.0,
+            breathing_amplitude: 1.0,
+            translucent: true,
+            base_opacity: 1.0,
+            overall_intensity: 3.0,
+            parallax_enabled: true,
+            parallax_strength: 0.3,
+            pitch_damping: 0.6,
+            layers: 3,
+            time_scale: 1.0,
+            edge_glow: 0.55,
+            twinkle_strength: 0.65,
+            fog_influence: 1.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OverlayPackOptions {
     pub output_path: String,
@@ -174,6 +245,8 @@ pub struct OverlayPackOptions {
     pub crosshair: Option<CrosshairCustomOptions>,
     pub builtin_hud: Option<BuiltinHudOptions>,
     pub custom_items: Option<Vec<CustomItemRule>>,
+    #[serde(default)]
+    pub lightning: Option<LightningCustomOptions>,
     pub enable_via_items: bool,
     pub enable_via_sounds: bool,
     pub dry_run: bool,
@@ -195,6 +268,7 @@ impl Default for OverlayPackOptions {
             crosshair: None,
             builtin_hud: None,
             custom_items: None,
+            lightning: None,
             enable_via_items: false,
             enable_via_sounds: false,
             dry_run: false,
@@ -519,10 +593,11 @@ pub enum SplitGroup {
     Font,
     Cit,
     Sound,
+    Blocks,
 }
 
 impl SplitGroup {
-    pub const ALL: [SplitGroup; 8] = [
+    pub const ALL: [SplitGroup; 9] = [
         SplitGroup::Crosshair,
         SplitGroup::Sky,
         SplitGroup::Glint,
@@ -531,6 +606,7 @@ impl SplitGroup {
         SplitGroup::Font,
         SplitGroup::Cit,
         SplitGroup::Sound,
+        SplitGroup::Blocks,
     ];
 
     pub fn label(self) -> &'static str {
@@ -543,6 +619,7 @@ impl SplitGroup {
             SplitGroup::Font => "字体",
             SplitGroup::Cit => "CIT / 物品",
             SplitGroup::Sound => "音效",
+            SplitGroup::Blocks => "方块类",
         }
     }
 
@@ -556,6 +633,7 @@ impl SplitGroup {
             SplitGroup::Font => "font",
             SplitGroup::Cit => "cit",
             SplitGroup::Sound => "sound",
+            SplitGroup::Blocks => "blocks",
         }
     }
 }
@@ -573,6 +651,8 @@ pub struct SplitOptions {
     pub description: Option<String>,
     #[serde(default)]
     pub icon_path: Option<String>,
+    #[serde(default)]
+    pub selected_blocks: Option<Vec<String>>,
 }
 
 impl Default for SplitOptions {
@@ -585,8 +665,23 @@ impl Default for SplitOptions {
             separate: true,
             description: None,
             icon_path: None,
+            selected_blocks: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SplitBlockTexture {
+    pub path: String,
+    pub id: String,
+    pub namespace: String,
+    pub category: String,
+    pub category_label: String,
+    pub label: String,
+    pub bytes: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub animated: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -602,6 +697,8 @@ pub struct SplitAnalysis {
     pub input_path: String,
     pub source_pack_format: Option<i32>,
     pub groups: Vec<SplitGroupInfo>,
+    #[serde(default)]
+    pub blocks: Vec<SplitBlockTexture>,
     pub warnings: Vec<String>,
 }
 

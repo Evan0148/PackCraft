@@ -1,17 +1,19 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 
 use crate::contracts::{
-    ConversionProgress, ConversionStage, SplitAnalysis, SplitGroup, SplitGroupInfo, SplitOptions,
-    SplitOutput, SplitResult,
+    ConversionProgress, ConversionStage, SplitAnalysis, SplitBlockTexture, SplitGroup,
+    SplitGroupInfo, SplitOptions, SplitOutput, SplitResult,
 };
 use crate::error::{CancellationToken, RpcError, RpcResult};
 use crate::imaging::{RgbaImage, png_codec};
 use crate::io::{OutputEntry, PackSource, PackSourceFactory, PackWriter};
 use crate::migrators::font;
+use crate::resources::PackAssetCatalog;
 use crate::target_profile::{TargetProfile, TargetProfiles};
 
 use super::overlay_builder;
@@ -26,7 +28,7 @@ pub fn analyze(input_path: &str, target: &str) -> RpcResult<SplitAnalysis> {
     let profile = TargetProfiles::get(target)?;
     let ct = CancellationToken::new();
     let mut warnings = Vec::new();
-    let plans = build_plans(source.as_ref(), &profile, &ct, &mut warnings)?;
+    let plans = build_plans(source.as_ref(), &profile, None, &ct, &mut warnings)?;
     let groups = SplitGroup::ALL
         .iter()
         .map(|group| {
@@ -42,12 +44,49 @@ pub fn analyze(input_path: &str, target: &str) -> RpcResult<SplitAnalysis> {
             }
         })
         .collect();
+    let blocks = collect_block_metadata(source.as_ref(), &plans);
     Ok(SplitAnalysis {
         input_path: input_path.to_string(),
         source_pack_format: read_pack_format(source.as_ref()),
         groups,
+        blocks,
         warnings,
     })
+}
+
+/// Generates crisp PNG thumbnails (first frame for animated strips, max 64px) for selected block textures.
+pub fn build_block_previews(
+    input_path: &str,
+    paths: &[String],
+) -> RpcResult<HashMap<String, Vec<u8>>> {
+    let source = PackSourceFactory::open(input_path)?;
+    let mut out = HashMap::new();
+    let mut seen = HashSet::new();
+    for path in paths.iter().take(256) {
+        if !seen.insert(path.as_str()) {
+            continue;
+        }
+        if !is_block_texture_path(&path.to_ascii_lowercase()) || !source.exists(path) {
+            continue;
+        }
+        let Ok(raw) = source.read_entry(path) else {
+            continue;
+        };
+        let Some((mut img, _, _)) = RgbaImage::try_decode(&raw) else {
+            continue;
+        };
+        if img.width > 0 && img.height > img.width && img.height % img.width == 0 {
+            img = img.crop(0, 0, img.width, img.width);
+        }
+        let max_dim = img.width.max(img.height);
+        if max_dim > 64 {
+            let tw = ((img.width as u64 * 64) / max_dim as u64).max(1) as usize;
+            let th = ((img.height as u64 * 64) / max_dim as u64).max(1) as usize;
+            img = img.resize_nearest(tw, th);
+        }
+        out.insert(path.clone(), png_codec::encode(&img, false));
+    }
+    Ok(out)
 }
 
 pub fn run(
@@ -68,7 +107,13 @@ pub fn run(
         "分析功能分组…",
         0.05,
     );
-    let plans = build_plans(source.as_ref(), &profile, ct, &mut warnings)?;
+    let plans = build_plans(
+        source.as_ref(),
+        &profile,
+        options.selected_blocks.as_deref(),
+        ct,
+        &mut warnings,
+    )?;
 
     let mut selected: Vec<SplitGroup> = SplitGroup::ALL
         .iter()
@@ -168,6 +213,7 @@ pub fn run(
 fn build_plans(
     source: &dyn PackSource,
     profile: &TargetProfile,
+    selected_blocks: Option<&[String]>,
     ct: &CancellationToken,
     warnings: &mut Vec<String>,
 ) -> RpcResult<BTreeMap<SplitGroup, GroupPlan>> {
@@ -176,6 +222,8 @@ fn build_plans(
     for entry in &entries {
         lengths.insert(entry.path.clone(), entry.length);
     }
+    let block_allow: Option<HashSet<&str>> = selected_blocks
+        .map(|list| list.iter().map(String::as_str).collect());
     let mut plans: BTreeMap<SplitGroup, GroupPlan> = BTreeMap::new();
     let mut hud_items: Vec<String> = Vec::new();
 
@@ -196,6 +244,12 @@ fn build_plans(
             }
         }
         if let Some(group) = classify(path) {
+            if group == SplitGroup::Blocks
+                && let Some(allow) = &block_allow
+                && !allow.contains(path.as_str())
+            {
+                continue;
+            }
             push_copy(&mut plans, group, path, entry.length);
         }
     }
@@ -263,7 +317,23 @@ fn classify(path: &str) -> Option<SplitGroup> {
     {
         return Some(SplitGroup::Cit);
     }
+    if is_block_texture_path(&lower) {
+        return Some(SplitGroup::Blocks);
+    }
     None
+}
+
+fn is_block_texture_path(lower: &str) -> bool {
+    if !lower.starts_with("assets/") || !lower.ends_with(".png") {
+        return false;
+    }
+    let mut parts = lower.split('/');
+    let _assets = parts.next();
+    let _namespace = parts.next();
+    if parts.next() != Some("textures") {
+        return false;
+    }
+    matches!(parts.next(), Some("block") | Some("blocks"))
 }
 
 fn is_sound_path(lower: &str) -> bool {
@@ -711,5 +781,356 @@ fn report(
             message: message.to_string(),
             percent: Some(percent),
         });
+    }
+}
+
+fn collect_block_metadata(
+    source: &dyn PackSource,
+    plans: &BTreeMap<SplitGroup, GroupPlan>,
+) -> Vec<SplitBlockTexture> {
+    let Some(plan) = plans.get(&SplitGroup::Blocks) else {
+        return Vec::new();
+    };
+    let lengths: HashMap<String, u64> = source
+        .entries()
+        .into_iter()
+        .map(|entry| (entry.path, entry.length))
+        .collect();
+    let names = block_name_map();
+    let mut blocks = Vec::new();
+
+    for entry in &plan.entries {
+        let path = entry.path();
+        if !path.to_ascii_lowercase().ends_with(".png") {
+            continue;
+        }
+        let (namespace, id) = parse_block_identity(path);
+        let bytes = match entry {
+            OutputEntry::Bytes { data, .. } => data.len() as u64,
+            OutputEntry::CopyFromInput { source_path, .. } => {
+                lengths.get(source_path).copied().unwrap_or(0)
+            }
+        };
+        let (width, height) = match entry {
+            OutputEntry::Bytes { data, .. } => inspect_image_dims(data),
+            OutputEntry::CopyFromInput { source_path, .. } => source
+                .read_entry(source_path)
+                .ok()
+                .map(|raw| inspect_image_dims(&raw))
+                .unwrap_or((None, None)),
+        };
+        let has_mcmeta = source.exists(&format!("{path}.mcmeta"));
+        let strip_anim = matches!((width, height), (Some(w), Some(h)) if w > 0 && h > w && h % w == 0);
+        let (category, category_label) = classify_block_category(&id);
+        let label = resolve_block_label(&id, names);
+
+        blocks.push(SplitBlockTexture {
+            path: path.to_string(),
+            id,
+            namespace,
+            category: category.to_string(),
+            category_label: category_label.to_string(),
+            label,
+            bytes,
+            width,
+            height,
+            animated: has_mcmeta || strip_anim,
+        });
+    }
+
+    blocks.sort_by(|a, b| {
+        category_order(&a.category)
+            .cmp(&category_order(&b.category))
+            .then_with(|| a.label.cmp(&b.label))
+            .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    blocks
+}
+
+fn parse_block_identity(path: &str) -> (String, String) {
+    let mut parts = path.split('/');
+    let _assets = parts.next();
+    let namespace = parts.next().unwrap_or("minecraft").to_string();
+    let _textures = parts.next();
+    let _folder = parts.next();
+    let rest: Vec<&str> = parts.collect();
+    let joined = rest.join("/");
+    let id = joined
+        .strip_suffix(".png")
+        .or_else(|| joined.strip_suffix(".PNG"))
+        .unwrap_or(&joined)
+        .to_string();
+    (namespace, id)
+}
+
+fn inspect_image_dims(data: &[u8]) -> (Option<u32>, Option<u32>) {
+    if let Some((w, h, _, _)) = RgbaImage::try_read_png_header(data) {
+        return (Some(w as u32), Some(h as u32));
+    }
+    if RgbaImage::has_jpeg_signature(data)
+        && let Some((img, _, _)) = RgbaImage::try_decode(data)
+    {
+        return (Some(img.width as u32), Some(img.height as u32));
+    }
+    (None, None)
+}
+
+fn block_name_map() -> &'static HashMap<String, String> {
+    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut map = HashMap::new();
+        if let Ok(doc) = PackAssetCatalog::read_catalog_json("custom-items.json")
+            && let Some(entries) = doc.get("entries").and_then(Value::as_array)
+        {
+            for entry in entries {
+                if let Some(arr) = entry.as_array()
+                    && arr.len() >= 3
+                    && let (Some(id), Some(zh)) = (arr[0].as_str(), arr[2].as_str())
+                    && !zh.trim().is_empty()
+                {
+                    let short = id.strip_prefix("minecraft:").unwrap_or(id);
+                    map.entry(short.to_ascii_lowercase())
+                        .or_insert_with(|| zh.trim().to_string());
+                }
+            }
+        }
+        for (legacy, zh) in [
+            ("stonebrick", "石砖"),
+            ("stonebrick_mossy", "苔石砖"),
+            ("stonebrick_cracked", "裂纹石砖"),
+            ("stonebrick_carved", "雕纹石砖"),
+            ("cobblestone_mossy", "苔石"),
+            ("hardened_clay", "陶瓦"),
+            ("sandstone_normal", "砂岩"),
+            ("sandstone_smooth", "切制砂岩"),
+            ("sandstone_carved", "雕纹砂岩"),
+            ("red_sandstone_normal", "红砂岩"),
+            ("red_sandstone_smooth", "切制红砂岩"),
+            ("red_sandstone_carved", "雕纹红砂岩"),
+            ("grass_carried", "草方块"),
+            ("grass_block", "草方块"),
+            ("grass_top", "草方块 · 顶部"),
+            ("grass_side", "草方块 · 侧面"),
+            ("grass_side_overlay", "草方块 · 侧面叠加"),
+            ("tallgrass", "草"),
+            ("water_still", "水 · 静止"),
+            ("water_flow", "水 · 流动"),
+            ("lava_still", "熔岩 · 静止"),
+            ("lava_flow", "熔岩 · 流动"),
+            ("fire_layer_0", "火焰 · 0"),
+            ("fire_layer_1", "火焰 · 1"),
+            ("portal", "下界传送门"),
+            ("planks_oak", "橡木木板"),
+            ("planks_spruce", "云杉木板"),
+            ("planks_birch", "白桦木板"),
+            ("planks_jungle", "丛林木板"),
+            ("planks_acacia", "金合欢木板"),
+            ("planks_big_oak", "深色橡木木板"),
+            ("log_oak", "橡木原木"),
+            ("log_spruce", "云杉原木"),
+            ("log_birch", "白桦原木"),
+            ("log_jungle", "丛林原木"),
+            ("log_acacia", "金合欢原木"),
+            ("log_big_oak", "深色橡木原木"),
+            ("leaves_oak", "橡树树叶"),
+            ("leaves_spruce", "云杉树叶"),
+            ("leaves_birch", "白桦树叶"),
+            ("leaves_jungle", "丛林树叶"),
+            ("leaves_acacia", "金合欢树叶"),
+            ("leaves_big_oak", "深色橡树树叶"),
+            ("tnt_top", "TNT · 顶部"),
+            ("tnt_side", "TNT · 侧面"),
+            ("tnt_bottom", "TNT · 底部"),
+            ("ice_packed", "浮冰"),
+            ("web", "蜘蛛网"),
+            ("sponge_wet", "湿海绵"),
+            ("nether_brick", "下界砖块"),
+            ("glowstone", "萤石"),
+            ("quartz_block", "石英块"),
+            ("end_stone", "末地石"),
+            ("obsidian", "黑曜石"),
+            ("bedrock", "基岩"),
+            ("wool_colored_white", "白色羊毛"),
+            ("wool_colored_orange", "橙色羊毛"),
+            ("wool_colored_magenta", "品红色羊毛"),
+            ("wool_colored_light_blue", "淡蓝色羊毛"),
+            ("wool_colored_yellow", "黄色羊毛"),
+            ("wool_colored_lime", "黄绿色羊毛"),
+            ("wool_colored_pink", "粉红色羊毛"),
+            ("wool_colored_gray", "灰色羊毛"),
+            ("wool_colored_silver", "淡灰色羊毛"),
+            ("wool_colored_cyan", "青色羊毛"),
+            ("wool_colored_purple", "紫色羊毛"),
+            ("wool_colored_blue", "蓝色羊毛"),
+            ("wool_colored_brown", "棕色羊毛"),
+            ("wool_colored_green", "绿色羊毛"),
+            ("wool_colored_red", "红色羊毛"),
+            ("wool_colored_black", "黑色羊毛"),
+        ] {
+            map.entry(legacy.to_string())
+                .or_insert_with(|| zh.to_string());
+        }
+        map
+    })
+}
+
+fn resolve_block_label(id: &str, names: &HashMap<String, String>) -> String {
+    let base_key = id.rsplit('/').next().unwrap_or(id).to_ascii_lowercase();
+    if let Some(exact) = names.get(&base_key) {
+        return exact.clone();
+    }
+    const SUFFIXES: &[(&str, &str)] = &[
+        ("_side_overlay", "侧面叠加"),
+        ("_top_lit", "顶部 · 点亮"),
+        ("_front_on", "正面 · 开启"),
+        ("_front_off", "正面 · 关闭"),
+        ("_front_vertical", "垂直正面"),
+        ("_top_on", "顶部 · 开启"),
+        ("_top_off", "顶部 · 关闭"),
+        ("_overlay", "叠加层"),
+        ("_bottom", "底部"),
+        ("_inner", "内侧"),
+        ("_outer", "外侧"),
+        ("_front", "正面"),
+        ("_back", "背面"),
+        ("_side", "侧面"),
+        ("_top", "顶部"),
+        ("_end", "端面"),
+        ("_still", "静止"),
+        ("_flow", "流动"),
+        ("_lit", "点亮"),
+        ("_on", "开启"),
+        ("_off", "关闭"),
+        ("_open", "打开"),
+        ("_inverted", "反向"),
+        ("_snow", "积雪"),
+    ];
+    for (suffix, zh_suffix) in SUFFIXES {
+        if let Some(stem) = base_key.strip_suffix(suffix) {
+            if let Some(zh) = names.get(stem) {
+                return format!("{zh} · {zh_suffix}");
+            }
+            if let Some(zh) = names.get(&format!("{stem}_block")) {
+                return format!("{zh} · {zh_suffix}");
+            }
+        }
+    }
+    if let Some(stem) = base_key.strip_prefix("stained_glass_")
+        && let Some(color) = color_zh(stem)
+    {
+        return format!("{color}染色玻璃");
+    }
+    if let Some(stem) = base_key.strip_prefix("stained_glass_pane_top_")
+        && let Some(color) = color_zh(stem)
+    {
+        return format!("{color}染色玻璃板 · 顶部");
+    }
+    if let Some(stem) = base_key.strip_prefix("hardened_clay_stained_")
+        && let Some(color) = color_zh(stem)
+    {
+        return format!("{color}陶瓦");
+    }
+    if let Some(stem) = base_key.strip_prefix("wool_colored_")
+        && let Some(color) = color_zh(stem)
+    {
+        return format!("{color}羊毛");
+    }
+    if let Some(idx) = base_key.rfind("_stage") {
+        let stem = &base_key[..idx];
+        let stage = base_key[idx + 6..].trim_start_matches('_');
+        if let Some(zh) = names.get(stem) {
+            return format!("{zh} · 阶段 {stage}");
+        }
+    }
+    base_key.replace('_', " ")
+}
+
+fn color_zh(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "white" => "白色",
+        "orange" => "橙色",
+        "magenta" => "品红色",
+        "light_blue" => "淡蓝色",
+        "yellow" => "黄色",
+        "lime" => "黄绿色",
+        "pink" => "粉红色",
+        "gray" => "灰色",
+        "light_gray" | "silver" => "淡灰色",
+        "cyan" => "青色",
+        "purple" => "紫色",
+        "blue" => "蓝色",
+        "brown" => "棕色",
+        "green" => "绿色",
+        "red" => "红色",
+        "black" => "黑色",
+        _ => return None,
+    })
+}
+
+fn classify_block_category(id: &str) -> (&'static str, &'static str) {
+    let lower = id.to_ascii_lowercase();
+    let has = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+    if has(&["water", "lava", "fire", "portal", "magma"]) {
+        ("liquid", "流体与动态")
+    } else if has(&[
+        "ore", "diamond_", "emerald_", "gold_block", "iron_block", "copper_block",
+        "lapis_block", "coal_block", "netherite_block", "amethyst", "raw_", "quartz",
+    ]) {
+        ("ore", "矿石与金属")
+    } else if has(&["glass", "ice"]) {
+        ("glass", "玻璃与透明")
+    } else if has(&["wool", "carpet", "bed", "banner", "candle", "cloth"]) {
+        ("wool", "羊毛与染色")
+    } else if has(&[
+        "redstone", "piston", "hopper", "dropper", "dispenser", "observer", "repeater",
+        "comparator", "lever", "lamp", "tnt", "note_block", "jukebox", "furnace", "smoker",
+        "blast_furnace", "anvil", "beacon", "conduit", "lantern", "torch", "campfire",
+        "rail", "daylight", "target", "sculk", "sensor", "lectern", "loom", "smithing",
+        "stonecutter", "grindstone", "cartography", "fletching", "cauldron", "brewing", "command",
+    ]) {
+        ("redstone", "红石与功能")
+    } else if has(&[
+        "nether", "soul_", "glowstone", "shroomlight", "chorus", "end_stone", "end_rod",
+        "purpur", "ancient_debris", "crying_obsidian", "warped", "crimson", "respawn", "gilded",
+    ]) {
+        ("nether_end", "下界与末地")
+    } else if has(&[
+        "plank", "log", "wood", "oak", "spruce", "birch", "jungle", "acacia", "mangrove",
+        "cherry", "bamboo", "door", "trapdoor", "shelf", "barrel", "crafting_table", "bookshelf",
+    ]) {
+        ("wood", "木质与木板")
+    } else if has(&["sandstone"]) {
+        ("stone", "石材与砖")
+    } else if has(&[
+        "grass", "dirt", "sand", "gravel", "leaves", "sapling", "flower", "tulip", "orchid",
+        "poppy", "fern", "vine", "moss", "lily", "mushroom", "cactus", "sugar_cane", "wheat",
+        "carrot", "potato", "pumpkin", "melon", "snow", "podzol", "mycelium", "mud", "roots",
+        "azalea", "blossom", "bush", "kelp", "seagrass", "coral", "stem", "farmland",
+    ]) {
+        ("nature", "自然与植物")
+    } else if has(&[
+        "stone", "cobble", "brick", "deepslate", "granite", "diorite", "andesite", "basalt",
+        "obsidian", "bedrock", "tuff", "calcite", "concrete", "terracotta", "clay", "prismarine",
+        "blackstone", "sandstone", "slab", "slate",
+    ]) {
+        ("stone", "石材与砖")
+    } else {
+        ("other", "其他")
+    }
+}
+
+fn category_order(category: &str) -> u8 {
+    match category {
+        "ore" => 0,
+        "stone" => 1,
+        "wood" => 2,
+        "nature" => 3,
+        "glass" => 4,
+        "wool" => 5,
+        "redstone" => 6,
+        "liquid" => 7,
+        "nether_end" => 8,
+        _ => 9,
     }
 }

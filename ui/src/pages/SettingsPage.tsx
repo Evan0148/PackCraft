@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { Check, Copy, FolderOpen, History, Save } from "lucide-react";
+import { Check, Copy, FolderOpen, History, Save, Sparkles } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { VersionPicker } from "../components/VersionPicker";
 import { ChangelogModal } from "../components/ChangelogModal";
@@ -68,7 +68,7 @@ function ThemeSwatch({ kind }: { kind: Settings["theme"] }) {
   );
 }
 
-export function SettingsPage() {
+export function SettingsPage({ onOpenOobe }: { onOpenOobe?: () => void }) {
   const settings = useApp((s) => s.settings);
   const targets = useApp((s) => s.targets);
   const patchSettings = useApp((s) => s.patchSettings);
@@ -232,6 +232,12 @@ export function SettingsPage() {
               <History size={14} />
               更新日志
             </Button>
+            {onOpenOobe && (
+              <Button onClick={onOpenOobe}>
+                <Sparkles size={14} />
+                欢迎引导 (OOBE)
+              </Button>
+            )}
           </div>
           <UpdateControls />
           <div className="panel-flat flex items-center gap-2 px-3.5 py-2.5">

@@ -13,7 +13,8 @@ use crate::error::{CancellationToken, RpcError, RpcResult};
 use crate::imaging::RgbaImage;
 use crate::io::{EmptyPackSource, OutputEntry, PackSource, PackSourceFactory, PackWorkspace, PackWriter};
 use crate::migrators::{
-    builtin_hud, crosshair, custom_item, glint_and_line, model_integrity, netherite, sky, via_compat,
+    builtin_hud, crosshair, custom_item, glint_and_line, lightning, model_integrity, netherite, sky,
+    via_compat,
 };
 use crate::target_profile::{TargetProfile, TargetProfiles};
 use crate::verification::{Verifier, VerifyOptions};
@@ -63,6 +64,10 @@ pub fn build(
 
     if let Some(ref glint) = options.glint {
         glint_and_line::apply_glint(&mut ws, pack_format, pack_format, Some(glint), &mut warnings);
+    }
+
+    if let Some(ref bolt) = options.lightning {
+        lightning::apply(&mut ws, profile, Some(bolt), &mut warnings);
     }
 
     let rainbow_outline = options
